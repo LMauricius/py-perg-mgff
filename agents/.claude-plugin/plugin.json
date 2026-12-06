@@ -1,0 +1,10 @@
+{
+  "name": "pyperg",
+  "version": "0.0.1",
+  "description": "Skills for writing MGFF grammars and generating lexers, parsers and syntax highlighting from them with pyperg.",
+  "author": {
+    "name": "LMauricius"
+  },
+  "repository": "https://github.com/LMauricius/py-perg-mgff",
+  "license": "MIT"
+}

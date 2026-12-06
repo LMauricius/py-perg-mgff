@@ -1,0 +1,14 @@
+{
+  "name": "py-perg",
+  "description": "Agent skills for the MGFF grammar notation and the Py-PERG generator.",
+  "owner": {
+    "name": "LMauricius"
+  },
+  "plugins": [
+    {
+      "name": "pyperg",
+      "source": "./agents",
+      "description": "Skills for writing MGFF grammars and generating lexers, parsers and syntax highlighting from them with pyperg."
+    }
+  ]
+}
