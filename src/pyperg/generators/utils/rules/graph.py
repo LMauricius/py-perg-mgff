@@ -4,28 +4,30 @@ A backend needs three things from it: which productions a starting rule can
 reach, which of them take part in a cycle, and an order in which the rest can be
 emitted. A backend that cannot express recursion — a regular-expression engine,
 say — rejects the cycles and inlines the rest.
+
+The graph is built from named rules alone, so it serves a resolved target
+(`{name: production.rule}`) and any other table of rules alike. Every function
+after `production_call_graph` reads only the graph itself.
 """
 
 from __future__ import annotations
 
-from ...mgff.systems.grammar import Production
-from .walk import referenced_production_names
+from collections.abc import Mapping
+
+from ....mgff.common.rules import Rule
+from .walk import distinct_referenced_names
 
 
-def production_call_graph(productions: dict[str, Production]) -> dict[str, list[str]]:
-    """Each production's callees, in order, with repeats removed.
+def production_call_graph(rules: Mapping[str, Rule]) -> dict[str, list[str]]:
+    """Each named rule's callees, in order, with repeats removed.
 
     A reference to a name the table does not hold is dropped: the target reached
     it across a boundary the backend is not walking.
     """
-    graph: dict[str, list[str]] = {}
-    for name, production in productions.items():
-        seen: list[str] = []
-        for called in referenced_production_names(production.rule):
-            if called in productions and called not in seen:
-                seen.append(called)
-        graph[name] = seen
-    return graph
+    return {
+        name: [called for called in distinct_referenced_names(rule) if called in rules]
+        for name, rule in rules.items()
+    }
 
 
 def productions_reachable_from(start: str, graph: dict[str, list[str]]) -> set[str]:

@@ -9,7 +9,7 @@ which is what lets a grammar write `'(' expr ')'` and never name the brackets.
 
 **A literal is a string, not a character.** MGFF has none longer than one
 character, so `< =` arrives as two nodes and has to be fused back into `'<='`
-before it is written; `utils.walk.merge_adjacent_literals` is what does it, and
+before it is written; `utils.rules.walk.merge_adjacent_literals` is what does it, and
 without it every operator would go out as a run of one-character literals.
 
 Where a match goes is spelled at the call site rather than at the rule, which is
@@ -24,8 +24,8 @@ from ...diagnostics.errors import GeneratorError
 from ...mgff.common.characters import character_set_matched_by
 from ...mgff.common.rules import Choice, MacroCall, Reference, Repetition, Rule, Sequence
 from ...mgff.systems.grammar import Production
-from ..utils.naming import NameAllocator, safe_identifier, snake_case
-from ..utils.walk import literal_of, merge_adjacent_literals, top_level_parts
+from ..utils.text.naming import NameAllocator, safe_identifier, snake_case
+from ..utils.rules.walk import literal_of, merge_adjacent_literals, top_level_parts
 from .charset import antlr_character_set, antlr_literal
 from .phases import AntlrPhases
 

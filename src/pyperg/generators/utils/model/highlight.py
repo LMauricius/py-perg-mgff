@@ -10,9 +10,9 @@ The one question that *is* format-specific — how to spell a match — is not h
 
 from __future__ import annotations
 
-from ...diagnostics.errors import GeneratorError
-from ...mgff.systems.grammar import Production, GrammarTarget
-from .walk import referenced_production_names
+from ....diagnostics.errors import GeneratorError
+from ....mgff.systems.grammar import Production, GrammarTarget
+from ..rules.walk import distinct_referenced_names
 
 #: The macro a target starts at. Every highlighting backend begins there.
 START_PRODUCTION = "File"
@@ -38,10 +38,11 @@ def token_names_in_order(target: GrammarTarget) -> list[str]:
     productions `File` names are tokens; the rest are helpers, inlined into the
     expressions that use them.
     """
-    ordered: list[str] = []
-    for name in referenced_production_names(start_production_of(target).rule):
-        if name not in ordered and name in target.productions:
-            ordered.append(name)
+    ordered = [
+        name
+        for name in distinct_referenced_names(start_production_of(target).rule)
+        if name in target.productions
+    ]
     if not ordered:
         raise GeneratorError(
             f"`{START_PRODUCTION}` of target {target.name!r} names no productions; "

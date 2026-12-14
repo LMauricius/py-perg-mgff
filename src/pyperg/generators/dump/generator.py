@@ -1,12 +1,13 @@
 """A backend that writes the resolved grammar as text, for inspection."""
 
 from __future__ import annotations
-from typing import Iterable
 
 from pathlib import Path
 
-from ...mgff.systems.grammar import GrammarModel
+from ...mgff.semantics.scope import Scope
+from ...mgff.systems.grammar import GrammarModel, resolveGrammar
 from ..base import Generator
+from ..utils.text.output import GeneratedFiles
 
 
 class DumpGenerator(Generator):
@@ -15,11 +16,9 @@ class DumpGenerator(Generator):
     name = "dump"
     description = "write the resolved grammar as plain text"
 
-    def generate(self, model: GrammarModel, out_dir: Path) -> Iterable[Path]:
-        out_dir.mkdir(parents=True, exist_ok=True)
-        path = out_dir / f"{Path(model.name).stem}.txt"
-        path.write_text(self.render(model), encoding="utf-8")
-        return [path]
+    def files(self, fileScope: Scope, name: str) -> GeneratedFiles:
+        model = resolveGrammar(fileScope, name, self.macros())
+        return {f"{Path(name).stem}.txt": self.render(model)}
 
     def render(self, model: GrammarModel) -> str:
         """Render the model without touching the file system."""

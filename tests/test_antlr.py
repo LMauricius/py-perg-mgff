@@ -7,7 +7,7 @@ import pytest
 from pyperg.diagnostics.errors import GeneratorError
 from pyperg.generators.antlr import AntlrGenerator
 from pyperg.mgff.itemizing.itemizer import itemize_text
-from pyperg.mgff.systems.grammar import parse, rule_tree_factory, resolveGrammar
+from pyperg.mgff.systems import parse, rule_tree_factory, resolveGrammar
 
 def fixture_text(name: str) -> str:
     return (Path(__file__).parent / "fixtures" / name).read_text(encoding="utf-8")
@@ -288,7 +288,7 @@ def test_the_grammar_is_written_as_one_file(tmp_path):
         itemize_text(fixture_text("antlr.mgff"), "antlr.mgff"), rule_tree_factory
     )
     model = resolveGrammar(fileScope, "antlr.mgff", backend.macros())
-    written_paths = backend.generate(model, tmp_path)
+    written_paths = backend.generate(fileScope, "antlr.mgff", tmp_path)
     assert [path.name for path in written_paths] == ["Toy.g4"]
     assert written_paths[0].read_text(encoding="utf-8") == backend.render(model)
 

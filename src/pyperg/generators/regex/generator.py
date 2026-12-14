@@ -1,7 +1,7 @@
 """A backend writing one regular expression.
 
 The grammar is read from the macro named `Match`, and the output is the pattern
-that matches it — the PCRE dialect `utils.regex` writes, which Python's `regex`
+that matches it — the PCRE dialect `utils.rules.regex` writes, which Python's `regex`
 module, PHP, Perl and Qt all read. See `Docs/regex-generator.md`.
 
 Three things set this backend apart from the others:
@@ -26,11 +26,13 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ...diagnostics.errors import GeneratorError
+from ...mgff.semantics.scope import Scope
 from ...mgff.common.rules import Rule
-from ...mgff.systems.grammar import GrammarModel, Production
+from ...mgff.systems.grammar import GrammarModel, Production, resolveGrammar
 from ..base import Generator
-from ..utils.regex import regex_of
-from ..utils.streams import pushed_list_names_of, stored_field_of
+from ..utils.text.output import GeneratedFiles
+from ..utils.rules.regex import regex_of
+from ..utils.attributes.streams import pushed_list_names_of, stored_field_of
 from .linear import patterns_for_all_productions
 
 #: The macro a grammar is read from.
@@ -61,11 +63,9 @@ class RegexGenerator(Generator):
         #: The table `productions_to_read` settled, for `wrapped_in_capture_group` to look a name up in.
         self.productions: dict[str, Production] = {}
 
-    def generate(self, model: GrammarModel, out_dir: Path) -> list[Path]:
-        out_dir.mkdir(parents=True, exist_ok=True)
-        path = out_dir / f"{Path(model.name).stem}.regex"
-        path.write_text(self.render(model) + "\n", encoding="utf-8")
-        return [path]
+    def files(self, fileScope: Scope, name: str) -> GeneratedFiles:
+        model = resolveGrammar(fileScope, name, self.macros())
+        return {f"{Path(name).stem}.regex": self.render(model) + "\n"}
 
     # -- the pattern -------------------------------------------------------
 
@@ -117,18 +117,18 @@ class RegexGenerator(Generator):
         one result, so there is no list for a match to be appended to.
         """
         production = self.productions[name]
-        if pushed_list_names_of(production):
+        if pushed_list_names_of(production.attributes, production.name):
             raise GeneratorError(
                 f"`push` on {name!r} has no meaning in one expression, which "
                 "matches once and produces one result; use `store` instead"
             )
-        field = stored_field_of(production)
+        field = stored_field_of(production.attributes, production.name)
         return pattern if field is None else f"(?P<{field}>{pattern})"
 
     def render_rule(self, node: Rule, patterns: Mapping[str, str]) -> str:
         """One rule as a pattern, with the productions it calls already solved."""
         pattern = regex_of(
-            node, find_production=_no_inlining, emit_macro_call=None, patterns=patterns
+            node, find_rule=_no_inlining, emit_macro_call=None, patterns=patterns
         )
         if pattern is None:
             raise GeneratorError(
@@ -138,6 +138,6 @@ class RegexGenerator(Generator):
         return pattern
 
 
-def _no_inlining(name: str) -> Production | None:
+def _no_inlining(name: str) -> Rule | None:
     """Every reference is answered by a solved pattern, so none is inlined here."""
     return None

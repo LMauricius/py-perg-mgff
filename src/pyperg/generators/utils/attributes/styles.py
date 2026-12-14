@@ -11,8 +11,8 @@ The vocabulary of styles is shared, and it is Kate's — its list of default sty
 is the one every theme already knows, and the one skylighting maps onto pandoc's
 token types. Kate turns a style into a `defStyleNum`, TextMate into a scope name.
 
-A style is never derived and never assumed. A production that names none is
-unstyled, which means the editor's ordinary text colour; a production that names
+A style is never derived and never assumed. A match that names none is
+unstyled, which means the editor's ordinary text colour; a match that names
 one the vocabulary does not hold is an error, since a misspelled style would
 otherwise be silently invisible.
 
@@ -23,8 +23,8 @@ a plain `Keyword`.
 
 from __future__ import annotations
 
-from ...diagnostics.errors import GeneratorError
-from ...mgff.systems.grammar import Production
+from ....diagnostics.errors import GeneratorError
+from ....mgff.systems.attributes import Attributes
 
 #: The styles a match may take, taken from Kate's default styles. A style means
 #: the same thing to every backend.
@@ -80,22 +80,24 @@ def canonical_style(name: str) -> str | None:
     return _BY_LOWER.get(name.lower())
 
 
-def styles_of(production: Production) -> list[str]:
-    """The styles a production's match takes, empty when it asks for none.
+def styles_of(attributes: Attributes, name: str) -> list[str]:
+    """The styles a match takes, empty when its attributes ask for none.
 
     The first is the style proper and must name one of the vocabulary; the rest
-    are qualifiers, kept as they were written.
+    are qualifiers, kept as they were written. `name` is whatever carries the
+    attributes (a production, a macro), and is only used to point at it in a
+    message.
     """
-    styles = production.attributes.get("style")
+    styles = attributes.get("style")
     if styles is None:
         return []
     if not styles:
         raise GeneratorError(
-            f"`style` on {production.name!r} needs a style, as in `> style(Keyword)`"
+            f"`style` on {name!r} needs a style, as in `> style(Keyword)`"
         )
     if not is_known_style(styles[0]):
         raise GeneratorError(
-            f"{styles[0]!r} on {production.name!r} is no highlighting style. "
+            f"{styles[0]!r} on {name!r} is no highlighting style. "
             f"The first argument of `style` names one of: {', '.join(HIGHLIGHT_STYLES)}."
         )
     return styles

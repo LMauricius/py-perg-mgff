@@ -8,14 +8,14 @@ what each attribute does.
 
 from __future__ import annotations
 
-from pathlib import Path
-
-from ...mgff.systems.grammar import GrammarModel
+from ...mgff.semantics.scope import Scope
+from ...mgff.systems.grammar import GrammarModel, resolveGrammar
 from ..base import Generator
-from ..utils.emit import Emitter
-from ..utils.naming import pascal_case, safe_file_name, safe_identifier
-from ..utils.settings import setting_value
-from ..utils.xmlwrite import Element
+from ..utils.text.emit import Emitter
+from ..utils.text.naming import safe_file_name
+from ..utils.text.output import GeneratedFiles
+from ..utils.attributes.settings import language_name, setting_value
+from ..utils.text.xmlwrite import Element
 from .contexts import ContextBuilder
 
 #: The version of Kate's format the output declares.
@@ -30,27 +30,17 @@ class KateGenerator(Generator):
     name = "kate"
     description = "write a KDE/Kate syntax definition, also read by pandoc"
 
-    def generate(self, model: GrammarModel, out_dir: Path) -> list[Path]:
-        out_dir.mkdir(parents=True, exist_ok=True)
-        # The grammar names itself, and that name reaches a path: it names the
-        # file inside `out_dir` and nothing outside it.
-        path = out_dir / f"{safe_file_name(self.language_name(model))}.xml"
-        path.write_text(self.render(model), encoding="utf-8")
-        return [path]
+    def files(self, fileScope: Scope, name: str) -> GeneratedFiles:
+        model = resolveGrammar(fileScope, name, self.macros())
+        # The grammar names itself, and that name reaches a path: it is reduced
+        # to what a file may be called, so the file keeps a readable name.
+        return {f"{safe_file_name(self.language_name(model))}.xml": self.render(model)}
 
     # -- naming ------------------------------------------------------------
 
     def language_name(self, model: GrammarModel) -> str:
-        """What the highlighted language is called.
-
-        Taken from the file's own `> name(…)` when the grammar says so, and from
-        the grammar file's name otherwise.
-        """
-        # The words of a file name come first, so `my-toy.mgff` gives `MyToy`
-        # rather than a spelled-out hyphen.
-        return setting_value(model.attributes, "name", None) or safe_identifier(
-            pascal_case(Path(model.name).stem), fallback="Grammar"
-        )
+        """What the highlighted language is called; see `utils.attributes.settings`."""
+        return language_name(model.attributes, model.name)
 
     # -- rendering ---------------------------------------------------------
 

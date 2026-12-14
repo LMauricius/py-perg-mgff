@@ -5,7 +5,7 @@ dotted path such as `keyword.control.toy`, ending in the language's own name. A
 theme matches a scope by prefix and colours the longest prefix it knows, which
 is why the path is ordered general to specific.
 
-That makes the mapping from `utils.styles` straightforward — each style names
+That makes the mapping from `utils.attributes.styles` straightforward — each style names
 the prefix a theme will recognise — with two rules on top:
 
 - **The language suffix.** Every scope ends in the language's identifier, so two
@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import re
 
-from ..utils.styles import FALLBACK_STYLE, canonical_style
+from ..utils.attributes.styles import FALLBACK_STYLE, canonical_style
 
 #: Anything that may not appear inside one segment of a scope name.
 _UNSAFE = re.compile(r"[^0-9a-z]+")

@@ -9,7 +9,7 @@ from pyperg.diagnostics.errors import GeneratorError
 from pyperg.generators.textmate import TextMateGenerator
 from pyperg.generators.textmate.scopes import scope_for
 from pyperg.mgff.itemizing.itemizer import itemize_text
-from pyperg.mgff.systems.grammar import parse, rule_tree_factory, resolveGrammar
+from pyperg.mgff.systems import parse, rule_tree_factory, resolveGrammar
 
 regex = pytest.importorskip("regex", reason="the generated patterns use \\p{…}")
 
@@ -18,10 +18,13 @@ def fixture_text(name: str) -> str:
     return (Path(__file__).parent / "fixtures" / name).read_text(encoding="utf-8")
 
 
+def scope_of_text(text: str, name: str = "<test>"):
+    return parse(itemize_text(text, name), rule_tree_factory)
+
+
 def model_of_text(text: str, name: str = "<test>"):
     """Resolve through the backend's own vocabulary, as `generate` does."""
-    fileScope = parse(itemize_text(text, name), rule_tree_factory)
-    return resolveGrammar(fileScope, name, TextMateGenerator().macros())
+    return resolveGrammar(scope_of_text(text, name), name, TextMateGenerator().macros())
 
 
 def grammar_of(text: str, name: str = "<test>") -> dict:
@@ -234,7 +237,9 @@ def test_the_name_and_the_identifier_fall_back_to_the_grammar_file():
 def extension_dir(tmp_path_factory) -> Path:
     out_dir = tmp_path_factory.mktemp("extension")
     TextMateGenerator().generate(
-        model_of_text(fixture_text("textmate.mgff"), "textmate.mgff"), out_dir
+        scope_of_text(fixture_text("textmate.mgff"), "textmate.mgff"),
+        "textmate.mgff",
+        out_dir,
     )
     return out_dir
 
@@ -344,9 +349,7 @@ def test_the_grammars_name_names_a_file_and_not_a_path(tmp_path):
     )
     out_dir = tmp_path / "out"
     backend = TextMateGenerator()
-    grammar, _, manifest = backend.generate(
-        backend_model := model_of_text(text), out_dir
-    )
+    grammar, _, manifest = backend.generate(scope_of_text(text), "<test>", out_dir)
     assert grammar.parent == out_dir / "syntaxes"
     assert not list(tmp_path.parent.glob("pwned*"))
 
@@ -354,4 +357,4 @@ def test_the_grammars_name_names_a_file_and_not_a_path(tmp_path):
     path = manifest_json["contributes"]["grammars"][0]["path"]
     assert (out_dir / path).resolve() == grammar.resolve()
     # The name itself is untouched: it is what the language is called.
-    assert backend.language_name(backend_model) == "../../pwned"
+    assert backend.language_name(model_of_text(text)) == "../../pwned"

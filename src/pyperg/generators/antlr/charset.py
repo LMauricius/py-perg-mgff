@@ -6,7 +6,7 @@ rule alike; a set of characters is written `[ … ]` and is legal in a lexer rul
 only, since a parser reads tokens and has no character to match.
 
 The escapes are ANTLR's, not PCRE's, which is why none of this reuses
-`utils.regex`: ANTLR knows `\\n \\r \\t \\f \\b`, `\\uXXXX` and the extended
+`utils.rules.regex`: ANTLR knows `\\n \\r \\t \\f \\b`, `\\uXXXX` and the extended
 `\\u{XXXXXX}`, and nothing else. It has no `\\v`, and an escape it does not know
 is an error rather than the character itself, so anything unusual is written as a
 code point instead of being passed through.

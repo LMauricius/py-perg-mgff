@@ -8,7 +8,7 @@ import pytest
 from pyperg.diagnostics.errors import GeneratorError
 from pyperg.generators.regex import RegexGenerator
 from pyperg.mgff.itemizing.itemizer import itemize_text
-from pyperg.mgff.systems.grammar import parse, rule_tree_factory, resolveGrammar
+from pyperg.mgff.systems import parse, rule_tree_factory, resolveGrammar
 
 def fixture_text(name: str) -> str:
     return (Path(__file__).parent / "fixtures" / name).read_text(encoding="utf-8")
@@ -154,7 +154,7 @@ def test_the_expression_is_written_as_one_file(tmp_path):
         "regex.mgff",
         backend.macros(),
     )
-    written_paths = backend.generate(model, tmp_path)
+    written_paths = backend.generate(fileScope, "regex.mgff", tmp_path)
     assert [path.name for path in written_paths] == ["regex.regex"]
     assert written_paths[0].read_text(encoding="utf-8").strip() == backend.render(model)
 

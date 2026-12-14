@@ -30,18 +30,16 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
-from ...mgff.common.characters import character_set_matched_by
-from ...mgff.common.charset import CharacterSetPart, CharacterSet
-from ...mgff.common.rules import Choice, MacroCall, Rule, Repetition, Sequence
-from ...mgff.systems.grammar import Production
+from ....mgff.common.characters import character_set_matched_by
+from ....mgff.common.charset import CharacterSetPart, CharacterSet
+from ....mgff.common.rules import Choice, MacroCall, Rule, Repetition, Sequence
+from .walk import FindRule
 
 #: Characters that need a backslash outside a character class.
 METACHARACTERS = set(r".^$*+?()[]{}|\\")
 
 #: Characters that need a backslash inside a character class.
 CLASS_METACHARACTERS = set(r"^]\-")
-
-FindProductionByName = Callable[[str], Production | None]
 
 #: Emits a macro call the backend registered itself, given the call and a way to
 #: turn its arguments into patterns. None means "no regular form".
@@ -113,31 +111,31 @@ def character_class(characters: CharacterSet) -> str:
 
 def regex_of(
     node: Rule,
-    find_production: FindProductionByName,
+    find_rule: FindRule,
     emit_macro_call: EmitMacroCall | None = None,
     patterns: Mapping[str, str] | None = None,
 ) -> str | None:
     """A rule tree as a regular expression, or None when it has no regular form.
 
     A reference is answered by `patterns` when it names one, and inlined through
-    `find_production` otherwise; a reference that leads back to itself, or to a name
+    `find_rule` otherwise; a reference that leads back to itself, or to a name
     neither knows, gives None. `emit_macro_call` handles the macro calls this module knows
     nothing of.
     """
     return _regex(
-        node, find_production, emit_macro_call, patterns or {}, seen=frozenset()
+        node, find_rule, emit_macro_call, patterns or {}, seen=frozenset()
     )
 
 
 def _regex(
     node: Rule,
-    find_production: FindProductionByName,
+    find_rule: FindRule,
     emit_macro_call: EmitMacroCall | None,
     patterns: Mapping[str, str],
     seen: frozenset[str],
 ) -> str | None:
     def inner(sub: Rule) -> str | None:
-        return _regex(sub, find_production, emit_macro_call, patterns, seen)
+        return _regex(sub, find_rule, emit_macro_call, patterns, seen)
 
     if isinstance(node, MacroCall):
         characters = character_set_matched_by(node)
@@ -173,18 +171,16 @@ def _regex(
             options.append(pattern)
         return joined_as_alternatives(options, node.symbol)
 
-    # A reference: the pattern already worked out for it, or the production it
+    # A reference: the pattern already worked out for it, or the rule it
     # names, inlined once.
     if node.name in patterns:
         return patterns[node.name]
     if node.name in seen:
         return None
-    production = find_production(node.name)
-    if production is None:
+    rule = find_rule(node.name)
+    if rule is None:
         return None
-    return _regex(
-        production.rule, find_production, emit_macro_call, patterns, seen | {node.name}
-    )
+    return _regex(rule, find_rule, emit_macro_call, patterns, seen | {node.name})
 
 
 # -- putting patterns together ---------------------------------------------

@@ -3,7 +3,7 @@
 TextMate highlights with a stack of **patterns**. A `match` pattern consumes
 what it matched; a `begin`/`end` pattern pushes, matches its own `patterns`
 until the `end` expression fires, and pops. That is the same pushdown machine
-Kate's contexts are, so both backends read a grammar through `utils.machine` and
+Kate's contexts are, so both backends read a grammar through `utils.model.machine` and
 differ only in how they spell the answer.
 
     Machine                Kate                   TextMate
@@ -44,24 +44,25 @@ stateDiagram-v2
 from __future__ import annotations
 
 import sys
+from collections.abc import Mapping
 
 from ...diagnostics.errors import GeneratorError
 from ...mgff.common.rules import Reference, Rule
-from ...mgff.systems.grammar import GrammarModel, Production, GrammarTarget
-from ..utils.styles import styles_of
-from ..utils.highlight import token_names_in_order
-from ..utils.machine import POP, STAY
-from ..utils.machine import Context as MachineContext
-from ..utils.machine import ContextRule as MachineRule
-from ..utils.machine import MachineBuilder
-from ..utils.pipeline import (
+from ...mgff.systems.grammar import GrammarModel, Production, GrammarTarget, rule_finder
+from ..utils.attributes.styles import styles_of
+from ..utils.model.highlight import token_names_in_order
+from ..utils.model.machine import POP, STAY
+from ..utils.model.machine import Context as MachineContext
+from ..utils.model.machine import ContextRule as MachineRule
+from ..utils.model.machine import MachineBuilder
+from ..utils.model.pipeline import (
     all_productions_of_chain,
     rewrite_terminals_as_calls,
     target_stage_chain_of,
 )
-from ..utils.naming import NameAllocator, safe_identifier, snake_case
-from ..utils.regex import regex_of
-from ..utils.walk import single_character
+from ..utils.text.naming import NameAllocator, safe_identifier, snake_case
+from ..utils.rules.regex import regex_of
+from ..utils.rules.walk import single_character
 from .patterns import (
     Pattern,
     include,
@@ -105,6 +106,7 @@ class RepositoryBuilder:
         #: Every phase's productions in one table, for the expressions that
         #: inline a name across a phase boundary.
         self.all_productions = all_productions_of_chain(self.stages)
+        self.find_rule = rule_finder(self.all_productions)
         #: The repository, in the order the entries were built.
         self.entries: dict[str, Pattern] = {}
         #: What a document is matched against before anything has been pushed.
@@ -148,7 +150,8 @@ class RepositoryBuilder:
         """Spell the machine: the starting context on top, a span per push."""
         assert self.stage_before_last is not None
         machine = MachineBuilder(
-            self.last_stage.target, token_names_in_order(self.stage_before_last.target)
+            self.last_stage.target.productions,
+            token_names_in_order(self.stage_before_last.target),
         ).build()
         self.contexts = machine.contexts
 
@@ -195,7 +198,7 @@ class RepositoryBuilder:
         context = self.contexts.get(rule.push or "")
         if context is None:
             return None
-        opening = regex_for_rule(rule, self.find_production)
+        opening = regex_for_rule(rule, self.all_productions)
         if opening is None:
             return None
         key = f"{rule.push}:{opening}"
@@ -237,7 +240,7 @@ class RepositoryBuilder:
 
         closing = self.closing_rule(context)
         if closing is not None:
-            closing_regex = regex_for_rule(closing, self.find_production) or "$"
+            closing_regex = regex_for_rule(closing, self.all_productions) or "$"
             pattern["end"] = closing_regex
             closing_scope = scope_for(closing.styles, self.language)
             pattern["endCaptures"] = {
@@ -318,7 +321,7 @@ class RepositoryBuilder:
             for rule in following.rules:
                 if rule.match.look_ahead:
                     continue
-                found = regex_for_rule(rule, self.find_production)
+                found = regex_for_rule(rule, self.all_productions)
                 if found is not None and found not in openings:
                     openings.append(found)
         if not openings:
@@ -347,7 +350,7 @@ class RepositoryBuilder:
         on standard error: a zero-width pattern never highlights anything, and
         leaving it in would only slow the tokeniser down.
         """
-        if matches_nothing(production, self.find_production):
+        if matches_nothing(production, self.find_rule):
             print(
                 f"pyperg: textmate: token {production.name!r} can match the empty "
                 "string, so it is left out; a zero-width pattern highlights nothing.",
@@ -355,8 +358,8 @@ class RepositoryBuilder:
             )
             return None
         name = self.entry_name(production)
-        scope = scope_for(styles_of(production), self.language)
-        self.entries[name] = match_pattern(production, scope, self.find_production)
+        scope = scope_for(styles_of(production.attributes, production.name), self.language)
+        self.entries[name] = match_pattern(production, scope, self.find_rule)
         return name
 
     # -- matching ----------------------------------------------------------
@@ -382,7 +385,7 @@ class RepositoryBuilder:
             if name is not None:
                 return include(name)
             return None
-        expression = regex_for_rule(rule, self.find_production)
+        expression = regex_for_rule(rule, self.all_productions)
         if expression is None:
             return None
         return _scoped_match(expression, scope_for(rule.styles, self.language))
@@ -402,7 +405,7 @@ class RepositoryBuilder:
         wherever it is written, but on an attribute line it is an attribute, and
         the two want scopes of their own.
         """
-        expression = regex_for_rule(rule, self.find_production)
+        expression = regex_for_rule(rule, self.all_productions)
         if expression is None:
             return None
         # Keyed by the scope rather than the styles: `Normal` and no style at
@@ -438,25 +441,29 @@ def _scoped_match(expression: str, scope: str | None) -> Pattern:
     return pattern
 
 
-def regex_for_rule(rule: MachineRule, find_production) -> str | None:
+def regex_for_rule(
+    rule: MachineRule, productions: Mapping[str, Production]
+) -> str | None:
     """The expression a machine rule matches with.
 
     A plain call is spelled from the production it names, which is what keeps
     the word boundaries a keyword list is worth; anything else is spelled from
-    the rule tree it was built with.
+    the rule tree it was built with. `productions` is the table both read: the
+    whole production for the first, its rules alone for the second.
     """
     node: Rule = rule.match.rule
+    find_rule = rule_finder(productions)
     found: str | None
     if isinstance(node, Reference):
-        production = find_production(node.name)
+        production = productions.get(node.name)
         if production is None:
             return None
         try:
-            found = regex_for_production(production, find_production)
+            found = regex_for_production(production, find_rule)
         except GeneratorError:
             return None
     else:
-        found = regex_of(node, find_production)
+        found = regex_of(node, find_rule)
     if found is not None and rule.match.word_boundary:
         # A marker spelled as a letter must not open a line inside a word.
         found = rf"\b{found}\b"

@@ -9,16 +9,19 @@ from pyperg.diagnostics.errors import GeneratorError
 from pyperg.generators.kate import KateGenerator
 from pyperg.generators.kate.styles import item_data_for_styles
 from pyperg.mgff.itemizing.itemizer import itemize_text
-from pyperg.mgff.systems.grammar import parse, rule_tree_factory, resolveGrammar
+from pyperg.mgff.systems import parse, rule_tree_factory, resolveGrammar
 
 def fixture_text(name: str) -> str:
     return (Path(__file__).parent / "fixtures" / name).read_text(encoding="utf-8")
 
 
+def scope_of_text(text: str, name: str = "<test>"):
+    return parse(itemize_text(text, name), rule_tree_factory)
+
+
 def model_of_text(text: str, name: str = "<test>"):
     """Resolve through the backend's own vocabulary, as `generate` does."""
-    fileScope = parse(itemize_text(text, name), rule_tree_factory)
-    return resolveGrammar(fileScope, name, KateGenerator().macros())
+    return resolveGrammar(scope_of_text(text, name), name, KateGenerator().macros())
 
 
 def rendered_xml_of(text: str, name: str = "<test>") -> str:
@@ -289,8 +292,8 @@ def test_a_target_off_the_chain_is_reported():
 
 
 def test_generate_writes_one_file_named_after_the_language(tmp_path):
-    model = model_of_text(fixture_text("kate.mgff"), "kate.mgff")
-    written_paths = KateGenerator().generate(model, tmp_path)
+    fileScope = scope_of_text(fixture_text("kate.mgff"), "kate.mgff")
+    written_paths = KateGenerator().generate(fileScope, "kate.mgff", tmp_path)
     assert written_paths == [tmp_path / "Toy.xml"]
     assert written_paths[0].read_text(encoding="utf-8").startswith("<?xml")
 
@@ -360,6 +363,6 @@ def test_the_grammars_name_names_a_file_and_not_a_path(tmp_path):
         ")\n"
     )
     out_dir = tmp_path / "out"
-    written_paths = KateGenerator().generate(model_of_text(text), out_dir)
+    written_paths = KateGenerator().generate(scope_of_text(text), "<test>", out_dir)
     assert [path.parent for path in written_paths] == [out_dir]
     assert not list(tmp_path.parent.glob("pwned*"))

@@ -1,45 +1,35 @@
-"""The resolved grammar handed to a generator.
+"""The resolved grammar handed to a rule-tree backend, and how it is resolved.
 
-This is the boundary between the front end and the backends: everything MGFF
-defines has been read and resolved, and nothing here refers to the concrete
-syntax any more.
+This is one **model** of a grammar, not the only possible one. It is shaped for
+generating matchers phase by phase: every target becomes a flat table of
+productions, and the targets form a line in which a later one may call the
+productions of the earlier ones (a `Parse` naming the tokens of a `Lex`). A
+reader wanting another shape (a graph of targets, everything inlined, no targets
+at all) subclasses `reading.RuleReader` the way `_TargetResolver` does below and
+files the rules wherever it likes; nothing outside this module depends on the
+choices made here.
 
-A production's alternatives are **rule trees**, whose node kinds live
-in `nodes`. Only `Reference` still names something; every other node is
-self-contained, and a `MacroCall` keeps the item it was written as, for whoever
-defined the macro that built it.
+Nothing in the model refers to the concrete syntax any more. A production's
+alternatives are **rule trees** (`mgff.common.rules`). Only `Reference` still
+names something; every other node is self-contained, and a `MacroCall` keeps the
+item it was written as, for whoever defined the macro that built it.
 
-This module is one **factory**: it says what a call produces, namely a node of a
-rule tree, and the parser does the rest. Reading an item is the same walk every
-time — its signature is matched against the macros in force, in order, and the
-first definition that does not decline produces the node. A definition carrying
-parameters expands in place, since a mixfix macro has no body of its own to
-point at, while an argument-less one becomes a reference, so a recursive or
-mutually recursive grammar resolves without looping.
-
-Which macros are in force is fixed before parsing starts, and is handed to
-`resolve` rather than decided here: the common vocabulary of `mgff.common`, plus
-whatever the chosen backend adds to it.
+Which macros are in force is fixed before resolving starts, and is handed to
+`resolveGrammar` rather than decided here: the common vocabulary of
+`mgff.common`, plus whatever the chosen backend adds to it.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import cast
 
-from ...diagnostics.errors import SemanticError
 from ...diagnostics.span import Span
-from ..semantics.expand import expand_alternatives
-from ..semantics.macros import Macro, ProduceCall, ScopeLookupPoint
-from ..semantics.parser import parse
-from ..semantics.scope import MacroSource, Scope, TargetScope, signature_of
-from ..itemizing.cst import Document, Group, Item, items_in_group, render_item
-from .attributes import collect_attributes, collect_scope_attributes
-from .context import CallContext
-from ..common.rules import Choice, Rule, Reference, Sequence
-
-#: How deep a mixfix macro may expand before it is called recursive.
-MAX_EXPANSION_DEPTH = 64
+from ..common.rules import Reference, Rule
+from ..semantics.macros import Macro, MacroDefinition
+from ..semantics.scope import MacroSource, Scope, TargetScope
+from .attributes import Attributes, collect_attributes, collect_scope_attributes
+from .reading import RuleReader, rule_of_alternatives
 
 
 # -- the model -------------------------------------------------------------
@@ -54,7 +44,7 @@ class Production:
     choice_symbol: str | None = (
         None  # `/` order-based, `|` length-based, None if single
     )
-    attributes: dict[str, list[str]] = field(default_factory=dict)
+    attributes: Attributes = field(default_factory=dict)
     span: Span | None = None
     #: The target the macro was written in, `""` when it is shared by all of
     #: them. A production reached across a target boundary keeps its origin, so
@@ -64,9 +54,7 @@ class Production:
     @property
     def rule(self) -> Rule:
         """The production's alternatives as one node."""
-        if len(self.alternatives) == 1:
-            return self.alternatives[0]
-        return Choice(list(self.alternatives), self.choice_symbol or "/")
+        return rule_of_alternatives(self.alternatives, self.choice_symbol)
 
 
 @dataclass(slots=True)
@@ -78,7 +66,7 @@ class GrammarTarget:
     #: The `>` lines at the target's top, describing the phase itself. What a
     #: phase runs after, and what it runs over, is said here — MGFF names no
     #: phase and no order, so it is the generator that reads them.
-    attributes: dict[str, list[str]] = field(default_factory=dict)
+    attributes: Attributes = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -93,37 +81,52 @@ class GrammarModel:
     globals: GrammarTarget = field(default_factory=lambda: GrammarTarget(name=""))
     #: The `>` lines at the top of the file, describing the grammar itself. This
     #: is where a backend reads settings such as the generated language's name.
-    attributes: dict[str, list[str]] = field(default_factory=dict)
+    attributes: Attributes = field(default_factory=dict)
 
     def target(self, name: str) -> GrammarTarget | None:
         """One target by name, or None when the grammar has no such phase."""
         return next((target for target in self.targets if target.name == name), None)
 
 
+def rule_finder(productions: Mapping[str, Production]) -> Callable[[str], Rule | None]:
+    """A name-to-rule lookup over a production table, for the rule-tree utilities.
+
+    The walks in `generators.utils` follow a reference by name and read nothing
+    but the rule it stands for, so they ask for this rather than for the model.
+    The table is read at call time, not copied: a backend rewriting a production
+    later (a phase's terminals, a removed left recursion) is seen as it now is.
+    """
+
+    def find_rule(name: str) -> Rule | None:
+        production = productions.get(name)
+        return None if production is None else production.rule
+
+    return find_rule
+
+
 # -- resolution ------------------------------------------------------------
 
 
 def resolveGrammar(fileScope: Scope, name: str, macros: list[Macro]) -> GrammarModel:
-    """Read a lexed file as the model a rule-tree backend generates from.
+    """Read a parsed file as the model a rule-tree backend generates from.
 
-    Parses the file with the rule-tree factory, then collects the productions per
-    target. `name` names the grammar, normally the source file it came from.
+    `fileScope` must have been parsed with `reading.rule_tree_factory`. `name`
+    names the grammar, normally the source file it came from.
 
     `macros` are the definitions in force, and they are asked for rather than
     assumed: nothing in MGFF says what `( R )+` means, so the vocabulary is the
     generator's to choose. `mgff.common.rule_tree_macro_order` builds the usual one.
     """
-
     model = GrammarModel(name=name)
     # Earlier targets stay visible to later ones: MGFF leaves the decision to
     # the generator, and a `Parse` naming the tokens of a `Lex` is the usual
-    # arrangement — Appendix A writes `d Factor = Number / Ident / \( Expr \)`.
+    # arrangement (Appendix A writes `d Factor = Number / Ident / \( Expr \)`).
     earlier_targets: list[TargetScope] = []
-    for target_name, scope_target in fileScope.targets.items():
+    for target_name, target_scope in fileScope.targets.items():
         model.targets.append(
-            resolve_target(macros, target_name, scope_target, earlier_targets)
+            resolve_target(macros, target_name, target_scope, earlier_targets)
         )
-        earlier_targets.append(scope_target)
+        earlier_targets.append(target_scope)
     # The file scope resolves on its own, and after the targets: its macros see
     # nothing but each other, since a scope is searched outwards only.
     model.globals = resolve_target(macros, "", fileScope, [])
@@ -131,10 +134,29 @@ def resolveGrammar(fileScope: Scope, name: str, macros: list[Macro]) -> GrammarM
     return model
 
 
-def _defining_target_name(source: MacroSource) -> str:
-    """The name of the target a macro was written in, `""` when it is shared."""
-    defining = _enclosing_target_scope(source)
-    return defining.name if defining is not None else ""
+def resolve_target(
+    macros: list[Macro],
+    name: str,
+    scope: Scope,
+    earlier_targets: list[TargetScope],
+) -> GrammarTarget:
+    """Resolve every production one scope owns or reaches, as one target.
+
+    The file scope is resolved through this too, under the empty name, which is
+    what a grammar written without targets amounts to. `earlier_targets` are the
+    targets whose definitions this one may call besides its own scope chain.
+    """
+    target = GrammarTarget(name=name, attributes=collect_scope_attributes(scope))
+    resolver = _TargetResolver(macros, target, earlier_targets)
+    # Seed with the macros written directly in the scope; references then pull
+    # in whatever else they reach, including macros shared outside it. A macro
+    # carrying parameters is not seeded: its body is written in terms of names
+    # only a call supplies, so it means nothing until one is made.
+    for source in list(scope.sources.values()):
+        if not source.matches_nothing and not source.parameters:
+            resolver.require_production(source)
+    resolver.resolve_pending()
+    return target
 
 
 def _enclosing_target_scope(source: MacroSource) -> TargetScope | None:
@@ -147,45 +169,13 @@ def _enclosing_target_scope(source: MacroSource) -> TargetScope | None:
     return None
 
 
-def rule_tree_factory(source: MacroSource) -> ProduceCall:
-    """What a call of one of the grammar's own `d` definitions produces.
+class _TargetResolver(RuleReader):
+    """Builds one target's production table, following references as it goes.
 
-    Built while the file is parsed, long before any resolver exists, so the
-    resolver to use arrives with the call rather than being captured here.
+    This is where the model's two policies live: a definition without parameters
+    is *filed* as a production and called by `Reference`, and a name the scope
+    chain does not hold is looked for in the targets resolved before this one.
     """
-
-    def produce_call(context: CallContext, **arguments: object) -> object:
-        return context.resolver.produce_defined_macro_call(source, context, arguments)
-
-    return produce_call
-
-
-def resolve_target(
-    macros: list[Macro],
-    name: str,
-    scope_target: Scope,
-    earlier_targets: list[TargetScope],
-) -> GrammarTarget:
-    """Resolve every production one target owns or reaches.
-
-    The file scope is resolved through this too, under the empty name, which is
-    what a grammar written without targets amounts to.
-    """
-    target = GrammarTarget(name=name, attributes=collect_scope_attributes(scope_target))
-    resolver = _TargetResolver(macros, target, earlier_targets)
-    # Seed with the macros written directly in the target; references then pull
-    # in whatever else they reach, including macros shared outside it. A macro
-    # carrying parameters is not seeded: its body is written in terms of names
-    # only a call supplies, so it means nothing until one is made.
-    for source in list(scope_target.sources.values()):
-        if not source.matches_nothing and not source.parameters:
-            resolver.require_production(source)
-    resolver.resolve_pending()
-    return target
-
-
-class _TargetResolver:
-    """Builds one target's production table, following references as it goes."""
 
     def __init__(
         self,
@@ -193,16 +183,37 @@ class _TargetResolver:
         target: GrammarTarget,
         earlier_targets: list[TargetScope],
     ) -> None:
-        self.macros = macros
+        super().__init__(macros)
         self.target = target
         self.earlier_targets = earlier_targets
+        #: The productions registered and not yet read, oldest first.
         self.pending_productions: list[tuple[str, MacroSource]] = []
-        # Which name each macro was filed under, so a second reference to the
-        # same macro reuses it instead of renaming it. Sources compare by
-        # identity, so the same `d` line is the same key however it is reached.
+        #: Which name each macro was filed under, so a second reference to the
+        #: same macro reuses it instead of renaming it. Sources compare by
+        #: identity, so the same `d` line is the same key however it is reached.
         self.production_names: dict[MacroSource, str] = {}
 
-    # -- driving -----------------------------------------------------------
+    # -- the reader's two decisions ------------------------------------------
+
+    def link(self, source: MacroSource) -> Rule:
+        """A reference to the production the definition is filed as."""
+        return Reference(self.require_production(source))
+
+    def find_definition(self, signature: str, scope: Scope) -> MacroDefinition | None:
+        """The scope chain first, then the targets resolved before this one.
+
+        A target keeps its macros to itself as far as MGFF is concerned; letting
+        a later target see an earlier one is this model's policy.
+        """
+        definition = scope.find_definition(signature)
+        if definition is not None:
+            return definition
+        for previous in reversed(self.earlier_targets):
+            if signature in previous.macros:
+                return previous.macros[signature]
+        return None
+
+    # -- filing productions --------------------------------------------------
 
     def require_production(self, source: MacroSource) -> str:
         """Register a macro as a production of this target and return its name."""
@@ -210,23 +221,25 @@ class _TargetResolver:
             return self.production_names[source]
         name = self.production_name(source)
         self.production_names[source] = name
-        # Reserve the name before resolving, so a self-reference finds it.
+        # Reserve the name before reading the body, so a self-reference finds it.
+        defining = _enclosing_target_scope(source)
         self.target.productions[name] = Production(
-            name=name, span=source.span, origin=_defining_target_name(source)
+            name=name,
+            span=source.span,
+            origin=defining.name if defining is not None else "",
         )
         self.pending_productions.append((name, source))
         return name
 
     def resolve_pending(self) -> None:
-        """Resolve every registered macro, and everything they reach."""
+        """Read every registered macro, and everything they reach."""
         while self.pending_productions:
             name, source = self.pending_productions.pop(0)
             production = self.target.productions[name]
             production.choice_symbol = source.choice_symbol
             production.attributes = collect_attributes(source)
             production.alternatives = [
-                self.rule_for_items(option, source.scope, depth=0)
-                for option in source.options
+                self.rule_for_items(option, source.scope) for option in source.options
             ]
 
     def production_name(self, source: MacroSource) -> str:
@@ -235,8 +248,8 @@ class _TargetResolver:
         `Lex` calls its own `Int` by that name and so does a later target, since
         a name that resolves locally is never the one reached across a target
         boundary. A prefix scope contributes `Util_pair`, and a macro shared
-        outside every target keeps its bare name. Only a genuine clash — the
-        same name defined in two targets and both reached here — falls back to
+        outside every target keeps its bare name. Only a genuine clash (the
+        same name defined in two targets and both reached here) falls back to
         qualifying it.
         """
         defining = _enclosing_target_scope(source)
@@ -257,135 +270,3 @@ class _TargetResolver:
             name = f"{wanted}{counter}"
             counter += 1
         return name
-
-    # -- item to node ------------------------------------------------------
-
-    def rule_for_items(self, items: list[Item], scope: Scope, depth: int) -> Rule:
-        """A run of items as one node, unwrapped when there is only one."""
-        nodes = [self.rule_for_item(item, scope, depth) for item in items]
-        return nodes[0] if len(nodes) == 1 else Sequence(nodes)
-
-    def rule_for_item(self, item: Item, scope: Scope, depth: int) -> Rule:
-        """One item as a node, read through the macros in force.
-
-        They are tried in order, and the first definition that does not decline
-        wins. An item every one of them declines calls nothing that is in force
-        here, which is what an unknown name is.
-        """
-        signature = signature_of(item)
-        for macro in self.macros:
-            # `ScopeLookupPoint` is a place in the order rather than a macro: its shape
-            # only filters the item, and the grammar's own definitions are
-            # consulted there.
-            selected = macro.shape.match(signature)
-            if selected is None:
-                continue
-            definition = (
-                self.find_definition(signature, scope)
-                if isinstance(macro, ScopeLookupPoint)
-                else macro
-            )
-            if definition is None:
-                continue
-            # `selected` belongs to the pattern that chose the macro, which for a
-            # `ScopeLookupPoint` is the filter rather than the definition's own pattern.
-            # The two differ for a prefix scope — `Util_pair` is found under that
-            # key while the definition's pattern is the `pair` it was written as
-            # — so a definition reached by name reads the item alone and never
-            # touches the match.
-            arguments = definition.shape.extract_arguments(item, selected)
-            node = self.call_macro(definition.produce_call, arguments, scope, depth)
-            if node is not None:
-                return node
-        raise SemanticError(f"unknown name {render_item(item)!r}", item.span)
-
-    def call_macro(
-        self,
-        produce_call: ProduceCall,
-        arguments: dict[str, object],
-        scope: Scope,
-        depth: int,
-    ) -> Rule | None:
-        """Call a definition, with the rules among its arguments read first.
-
-        A group is a rule, so it is resolved before the call is made and a macro
-        such as `( R )+` never touches the resolver. Anything else is passed on
-        as it was extracted — the items filling a mixfix macro's slot, say, which
-        are substituted into its body rather than read where they stand.
-
-        A definition returning None declines the call, and the order moves on to
-        the next macro: `9-0` is no character set, so it goes on to be read as a
-        name and reported as an unknown one.
-        """
-        read = {
-            name: self.resolved_argument(value, scope, depth)
-            for name, value in arguments.items()
-        }
-        context = CallContext(scope=scope, depth=depth, resolver=self)
-        return cast("Rule | None", produce_call(context, **read))
-
-    def resolved_argument(self, value: object, scope: Scope, depth: int) -> object:
-        """A group as the rule it holds; anything else unchanged."""
-        if isinstance(value, Group):
-            return self.rule_for_items(items_in_group(value), scope, depth)
-        if isinstance(value, list) and all(isinstance(one, Group) for one in value):
-            return [
-                self.rule_for_items(items_in_group(one), scope, depth) for one in value
-            ]
-        return value
-
-    # -- name lookup -------------------------------------------------------
-
-    def find_definition(self, signature: str, scope: Scope):
-        """Find a definition from a scope, then in the targets resolved before this one.
-
-        A target keeps its macros to itself as far as MGFF is concerned; letting
-        a later target see an earlier one is this generator's policy.
-        """
-        definition = scope.find_definition(signature)
-        if definition is not None:
-            return definition
-        for previous in reversed(self.earlier_targets):
-            if signature in previous.macros:
-                return previous.macros[signature]
-        return None
-
-    # -- what a `d` definition produces ------------------------------------
-
-    def produce_defined_macro_call(
-        self, source: MacroSource, context: CallContext, arguments: dict[str, object]
-    ) -> Rule:
-        """A call of one of the grammar's own definitions.
-
-        An argument-less one is linked rather than expanded, so a recursive
-        grammar terminates. One carrying parameters has no body to point at, so
-        its call is substituted; the depth limit is what stops a mixfix macro
-        that expands into itself.
-        """
-        scope, depth = context.scope, context.depth
-        if source.matches_nothing:
-            raise SemanticError(
-                f"{source.name!r} is a list of attributes and matches nothing",
-                source.span,
-            )
-        if not source.parameters:
-            return Reference(self.require_production(source))
-
-        if depth >= MAX_EXPANSION_DEPTH:
-            raise SemanticError(
-                f"expansion of {source.name!r} is too deep; "
-                "a macro with parameters may not expand into itself",
-                source.span,
-            )
-        # The expansion is read in the *calling* scope: the arguments were
-        # written there, and the body's own names resolve outward all the same.
-        bindings = {name: value for name, value in arguments.items()}
-        nodes = [
-            self.rule_for_items(option, scope, depth + 1)
-            for option in expand_alternatives(
-                source.options, cast("dict[str, list[Item]]", bindings)
-            )
-        ]
-        if len(nodes) == 1:
-            return nodes[0]
-        return Choice(nodes, source.choice_symbol or "/")

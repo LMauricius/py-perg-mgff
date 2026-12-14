@@ -23,15 +23,15 @@ plainly rather than approximating:
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from ...diagnostics.errors import GeneratorError
-from ...mgff.systems.grammar import GrammarModel, Production
+from ...mgff.systems.grammar import GrammarModel, Production, resolveGrammar
+from ...mgff.semantics.scope import Scope
 from ..base import Generator
-from ..utils.emit import Emitter
-from ..utils.highlight import START_PRODUCTION
-from ..utils.naming import pascal_case, safe_file_name, safe_identifier
-from ..utils.settings import setting_value
+from ..utils.text.emit import Emitter
+from ..utils.model.highlight import START_PRODUCTION
+from ..utils.text.naming import safe_file_name, safe_identifier
+from ..utils.text.output import GeneratedFiles
+from ..utils.attributes.settings import language_name
 from .phases import AntlrPhases, is_skipped, read_phases
 from .recursion import rewrite_indirect_left_recursion
 from .rules import RuleNames, RuleWriter
@@ -65,19 +65,17 @@ class AntlrGenerator(Generator):
     name = "antlr"
     description = "write one combined ANTLR 4 grammar"
 
-    def generate(self, model: GrammarModel, out_dir: Path) -> list[Path]:
-        out_dir.mkdir(parents=True, exist_ok=True)
+    def files(self, fileScope: Scope, name: str) -> GeneratedFiles:
+        model = resolveGrammar(fileScope, name, self.macros())
         # ANTLR requires the file to be named after the grammar inside it.
-        path = out_dir / f"{safe_file_name(self.grammar_name(model), 'Grammar')}.g4"
-        # `Emitter.render` already ends the last line.
-        path.write_text(self.render(model), encoding="utf-8")
-        return [path]
+        stem = safe_file_name(self.grammar_name(model), "Grammar")
+        return {f"{stem}.g4": self.render(model)}
 
     def grammar_name(self, model: GrammarModel) -> str:
         """What the grammar calls itself: `> name(…)`, else the file's own name."""
-        written = setting_value(model.attributes, "name")
-        wanted = written or pascal_case(Path(model.name).stem)
-        return safe_identifier(wanted, fallback="Grammar")
+        return safe_identifier(
+            language_name(model.attributes, model.name), fallback="Grammar"
+        )
 
     # -- the grammar -------------------------------------------------------
 

@@ -10,19 +10,40 @@ name one thing — `name(Toy)`, `section(Sources)` — and joins several argumen
 with a space, so `extensions(*.toy *.t)` arrives as the list it looks like.
 `setting_values` is for the ones that are a list proper, where each argument stands on
 its own.
+
+`language_name` is the one setting every backend naming a language reads, with
+the same fallback, so it is spelled here once.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from ....mgff.systems.attributes import Attributes
+from ..text.naming import pascal_case, safe_identifier
+
 
 def setting_value(
-    attributes: dict[str, list[str]], key: str, default: str | None = None
+    attributes: Attributes, key: str, default: str | None = None
 ) -> str | None:
     """One attribute as a single value, or a default when it was not written."""
     values = attributes.get(key)
     return " ".join(values) if values else default
 
 
-def setting_values(attributes: dict[str, list[str]], key: str) -> list[str]:
+def setting_values(attributes: Attributes, key: str) -> list[str]:
     """Every argument of one attribute, or an empty list when it was not written."""
     return list(attributes.get(key) or ())
+
+
+def language_name(attributes: Attributes, grammar_name: str) -> str:
+    """What the generated language is called: `> name(…)`, else the grammar file.
+
+    The file's words come first, so `my-toy.mgff` gives `MyToy` rather than a
+    spelled-out hyphen, and a stem with nothing usable in it gives `Grammar`.
+    A written name is returned as written: it is what the language is called,
+    and a backend makes it safe for whatever it reaches (a path, an identifier).
+    """
+    return setting_value(attributes, "name") or safe_identifier(
+        pascal_case(Path(grammar_name).stem), fallback="Grammar"
+    )

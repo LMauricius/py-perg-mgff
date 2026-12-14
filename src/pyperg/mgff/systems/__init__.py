@@ -1,31 +1,53 @@
-"""What a grammar means (Part 3): attributes, and the resolved model."""
+"""What a grammar means (Part 3): attributes, rule reading, and one resolved model.
 
-from .attributes import collect_attributes, parse_attribute
+    attributes  the `>` lines of a macro or a scope, read into `Attributes`
+    context     what a macro is told about the call it is answering
+    reading     `RuleReader`: items into rule trees, independent of any model
+    grammar     `GrammarModel`: targets as production tables, and `resolveGrammar`
+
+`parse` belongs to Part 2 and the rule kinds to `mgff.common`; both are
+re-exported here because reading a file into a model needs all of them together.
+"""
+
+from ..common.rules import Choice, MacroCall, Reference, Repetition, Rule, Sequence
+from ..semantics.parser import parse
+from .attributes import (
+    Attributes,
+    collect_attributes,
+    collect_scope_attributes,
+    parse_attribute,
+)
 from .context import CallContext
 from .grammar import (
     GrammarModel,
-    Production,
     GrammarTarget,
-    parse,
-    rule_tree_factory,
+    Production,
+    resolve_target,
     resolveGrammar,
+    rule_finder,
 )
-from ..common.rules import Choice, MacroCall, Rule, Reference, Repetition, Sequence
+from .reading import RuleReader, rule_of_alternatives, rule_tree_factory
 
 __all__ = [
+    "Attributes",
     "CallContext",
     "Choice",
     "GrammarModel",
+    "GrammarTarget",
     "MacroCall",
-    "Rule",
     "Production",
     "Reference",
     "Repetition",
+    "Rule",
+    "RuleReader",
     "Sequence",
-    "GrammarTarget",
     "collect_attributes",
-    "parse_attribute",
+    "collect_scope_attributes",
     "parse",
-    "rule_tree_factory",
+    "parse_attribute",
+    "resolve_target",
     "resolveGrammar",
+    "rule_finder",
+    "rule_of_alternatives",
+    "rule_tree_factory",
 ]

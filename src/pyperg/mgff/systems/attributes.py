@@ -22,6 +22,12 @@ from ...diagnostics.errors import SemanticError
 from ..semantics.scope import MacroSource, Scope
 from ..itemizing.cst import Item, render_item
 
+#: Attributes as read: each name once, with every argument written for it, in
+#: order. `token` gives `{"token": []}` and `class(a b)` gives `{"class": ["a", "b"]}`.
+#: This is the one shape every attribute reader, in the front end and in the
+#: backends, takes and returns.
+Attributes = dict[str, list[str]]
+
 
 def parse_attribute(item: Item) -> tuple[str, list[str]]:
     """Read one attribute item as a name and its argument texts.
@@ -38,25 +44,25 @@ def parse_attribute(item: Item) -> tuple[str, list[str]]:
     return item.text, arguments
 
 
-def collect_attributes(source: MacroSource) -> dict[str, list[str]]:
+def collect_attributes(source: MacroSource) -> Attributes:
     """Every attribute of a macro, with attribute-only macros spliced in.
 
     The `>` lines accumulate, and an attribute naming a macro that matches
     nothing contributes that macro's own attributes in its place. Repeating an
     attribute extends its argument list rather than replacing it.
     """
-    collected: dict[str, list[str]] = {}
+    collected: Attributes = {}
     _collect_into(source.attributes, source.scope, collected, seen={source})
     return collected
 
 
-def collect_scope_attributes(scope: Scope) -> dict[str, list[str]]:
+def collect_scope_attributes(scope: Scope) -> Attributes:
     """Every attribute a scope carries, read the way a macro's are.
 
     A named list is looked up from the scope itself, so a target may reuse one
     written outside it and the file scope may reuse one of its own.
     """
-    collected: dict[str, list[str]] = {}
+    collected: Attributes = {}
     collected_from: set[MacroSource] = set()
     _collect_into(scope.attributes, scope, collected, seen=collected_from)
     return collected
@@ -65,7 +71,7 @@ def collect_scope_attributes(scope: Scope) -> dict[str, list[str]]:
 def _collect_into(
     attributes: list[Item],
     scope: Scope,
-    collected: dict[str, list[str]],
+    collected: Attributes,
     seen: set[MacroSource],
 ) -> None:
     """Fold one list of attributes into the accumulator, following references.

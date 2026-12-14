@@ -70,16 +70,15 @@ def _render_body(
             None,
         )
 
-    for signature, macro in scope.sources.items():
-        # A macro whose key is not its own signature was absorbed from a prefix
-        # scope, so it is already listed there under its local name.
-        if macro.scope is not scope and not show_absorbed:
-            continue
+    # What a prefix scope handed up is listed where it was written, under its
+    # local name, unless the absorbed names are asked for too.
+    sources = scope.sources if show_absorbed else scope.own_sources()
+    subscopes = scope.subscopes if show_absorbed else scope.own_subscopes()
+
+    for signature, macro in sources.items():
         _render_macro(signature, macro, depth, output_lines, show_spans)
 
-    for prefix_name, child in scope.subscopes.items():
-        if child.parent is not scope and not show_absorbed:
-            continue
+    for prefix_name, child in subscopes.items():
         _append_tree_line(
             output_lines,
             depth,

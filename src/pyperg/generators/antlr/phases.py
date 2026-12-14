@@ -30,12 +30,12 @@ from dataclasses import dataclass, field
 
 from ...diagnostics.errors import GeneratorError
 from ...mgff.systems.grammar import GrammarModel, Production, GrammarTarget
-from ..utils.pipeline import (
+from ..utils.model.pipeline import (
     FINAL_TARGET,
     rewrite_terminals_as_calls,
     target_stage_chain_of,
 )
-from ..utils.streams import pushed_list_names_of, stored_field_of
+from ..utils.attributes.streams import pushed_list_names_of, stored_field_of
 
 #: The attribute a grammar writes on a lexer production that is a token in its
 #: own right, rather than a piece one is spelled out of.
@@ -87,11 +87,11 @@ class AntlrPhases:
         if production is None:
             return None
         if "store" in production.attributes:
-            field_name = stored_field_of(production)
+            field_name = stored_field_of(production.attributes, production.name)
             if field_name is not None:
                 return field_name, "="
         if name in self.parser_rules:
-            for list_name in pushed_list_names_of(production):
+            for list_name in pushed_list_names_of(production.attributes, production.name):
                 if list_name != self.read_list:
                     return list_name, "+="
         return None
@@ -103,7 +103,7 @@ class AntlrPhases:
 def read_phases(model: GrammarModel) -> AntlrPhases:
     """The grammar as ANTLR's two phases, or a report of why it is not two.
 
-    The chain itself is read by `utils.pipeline`, which already reports every way
+    The chain itself is read by `utils.model.pipeline`, which already reports every way
     one can be malformed; what is added here is ANTLR's own requirement that
     there be a lexer and a parser and nothing else.
     """
@@ -148,7 +148,7 @@ def _token_names(phases: AntlrPhases) -> set[str]:
         name
         for name, production in phases.lexer_rules.items()
         if TOKEN_ATTRIBUTE in production.attributes
-        or (phases.read_list is not None and phases.read_list in pushed_list_names_of(production))
+        or (phases.read_list is not None and phases.read_list in pushed_list_names_of(production.attributes, production.name))
     }
     if not found:
         said = (
@@ -174,7 +174,7 @@ def _channels(phases: AntlrPhases) -> dict[str, str]:
     for name, production in phases.lexer_rules.items():
         others = [
             list_name
-            for list_name in pushed_list_names_of(production)
+            for list_name in pushed_list_names_of(production.attributes, production.name)
             if list_name != phases.read_list
         ]
         if not others:

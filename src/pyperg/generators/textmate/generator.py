@@ -26,13 +26,13 @@ pairs the editor folds.
 from __future__ import annotations
 
 import json
-from pathlib import Path
-
 from ...diagnostics.errors import GeneratorError
-from ...mgff.systems.grammar import GrammarModel
+from ...mgff.semantics.scope import Scope
+from ...mgff.systems.grammar import GrammarModel, resolveGrammar
 from ..base import Generator
-from ..utils.naming import pascal_case, safe_file_name, safe_identifier, words_of
-from ..utils.settings import setting_value, setting_values
+from ..utils.text.naming import safe_file_name, words_of
+from ..utils.text.output import GeneratedFiles
+from ..utils.attributes.settings import language_name, setting_value, setting_values
 from .repository import RepositoryBuilder
 
 #: Where the grammar sits inside the generated extension.
@@ -52,11 +52,9 @@ GRAMMAR_SCHEMA = (
 )
 
 
-def _write_json(path: Path, data: dict) -> None:
-    """Write one object, indented the way VS Code's own files are."""
-    path.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+def _json_text(data: dict) -> str:
+    """One object as a file's text, indented the way VS Code's own files are."""
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
 def _semantic_version(value: str) -> str:
@@ -84,33 +82,26 @@ class TextMateGenerator(Generator):
     name = "textmate"
     description = "write a TextMate grammar, packaged as a VS Code extension"
 
-    def generate(self, model: GrammarModel, out_dir: Path) -> list[Path]:
-        """Write the three files and return their paths, the grammar first."""
+    def files(self, fileScope: Scope, name: str) -> GeneratedFiles:
+        """The three files of the extension, the grammar first."""
+        model = resolveGrammar(fileScope, name, self.macros())
+
         # The repository is built once: it warns about what it skips, and the
         # brackets the configuration folds must be the ones the grammar found.
         builder = self.builder(model)
-        syntaxes = out_dir / SYNTAXES_DIR
-        syntaxes.mkdir(parents=True, exist_ok=True)
-
-        grammar = syntaxes / f"{self.grammar_stem(model)}.tmLanguage.json"
-        configuration = out_dir / CONFIGURATION_FILE
-        manifest = out_dir / MANIFEST_FILE
-        _write_json(grammar, self.grammar(model, builder))
-        _write_json(configuration, self.language_configuration(model, builder))
-        _write_json(manifest, self.package(model))
-        return [grammar, configuration, manifest]
+        return {
+            self.grammar_path(model): _json_text(self.grammar(model, builder)),
+            CONFIGURATION_FILE: _json_text(
+                self.language_configuration(model, builder)
+            ),
+            MANIFEST_FILE: _json_text(self.package(model)),
+        }
 
     # -- naming ------------------------------------------------------------
 
     def language_name(self, model: GrammarModel) -> str:
-        """What the language is called, as a person reads it.
-
-        From the file's own `> name(…)`, and from the grammar file's name
-        otherwise, exactly as the Kate backend decides it.
-        """
-        return setting_value(model.attributes, "name", None) or safe_identifier(
-            pascal_case(Path(model.name).stem), fallback="Grammar"
-        )
+        """What the language is called, as a person reads it; see `utils.attributes.settings`."""
+        return language_name(model.attributes, model.name)
 
     def grammar_stem(self, model: GrammarModel) -> str:
         """What the grammar file is called, which is a name and not a path.
@@ -120,6 +111,10 @@ class TextMateGenerator(Generator):
         directory and nothing outside it.
         """
         return safe_file_name(self.language_name(model))
+
+    def grammar_path(self, model: GrammarModel) -> str:
+        """Where the grammar file sits inside the extension, as the manifest spells it."""
+        return f"{SYNTAXES_DIR}/{self.grammar_stem(model)}.tmLanguage.json"
 
     def language_id(self, model: GrammarModel) -> str:
         """The identifier VS Code files the language under, and every scope ends in.
@@ -181,9 +176,7 @@ class TextMateGenerator(Generator):
 
     def render(self, model: GrammarModel) -> str:
         """The grammar as JSON text, without touching the file system."""
-        return json.dumps(
-            self.grammar(model, self.builder(model)), indent=2, ensure_ascii=False
-        )
+        return _json_text(self.grammar(model, self.builder(model)))
 
     # -- the extension around it -------------------------------------------
 
@@ -262,10 +255,7 @@ class TextMateGenerator(Generator):
                     {
                         "language": identifier,
                         "scopeName": self.scope_name(model),
-                        "path": (
-                            f"./{SYNTAXES_DIR}/"
-                            f"{self.grammar_stem(model)}.tmLanguage.json"
-                        ),
+                        "path": f"./{self.grammar_path(model)}",
                     }
                 ],
             },

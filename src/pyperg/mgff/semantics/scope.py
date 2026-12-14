@@ -34,6 +34,7 @@ prefix as a whole, the way a macro's `>` lines describe the macro.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from ...diagnostics.errors import SemanticError
@@ -176,6 +177,30 @@ class Scope:
             raise SemanticError(
                 f"{kind} {key!r} is already defined in this scope", span
             )
+
+    # -- the structure as written --------------------------------------------
+    #
+    # `sources` and `subscopes` also hold what a prefix scope handed up, so that
+    # a lookup finds `Util_pair` here. A reader wanting the file as it was
+    # written (a documentation backend, `pyperg check`) wants each definition
+    # once, where it was written: these filter the hand-ups out.
+
+    def own_sources(self) -> dict[str, MacroSource]:
+        """The `d` lines written directly in this scope, by signature."""
+        return {key: source for key, source in self.sources.items() if source.scope is self}
+
+    def own_subscopes(self) -> dict[str, Scope]:
+        """The `p` scopes written directly in this scope, by name."""
+        return {key: scope for key, scope in self.subscopes.items() if scope.parent is self}
+
+    def walk(self) -> Iterator[Scope]:
+        """This scope and every scope written inside it, each once, parents first.
+
+        Prefix scopes come before targets at every level, in the order written.
+        """
+        yield self
+        for child in [*self.own_subscopes().values(), *self.targets.values()]:
+            yield from child.walk()
 
     # -- lookup ------------------------------------------------------------
 

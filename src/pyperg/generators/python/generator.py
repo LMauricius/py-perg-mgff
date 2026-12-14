@@ -5,11 +5,10 @@ Not implemented yet.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from ...diagnostics.errors import GeneratorError
-from ...mgff.systems.grammar import GrammarModel
+from ...mgff.semantics.scope import Scope
 from ..base import Generator
+from ..utils.text.output import GeneratedFiles
 
 
 class PythonGenerator(Generator):
@@ -18,9 +17,9 @@ class PythonGenerator(Generator):
     name = "python"
     description = "emit a Python lexer and parser (not implemented yet)"
 
-    def generate(self, model: GrammarModel, out_dir: Path) -> list[Path]:
+    def files(self, fileScope: Scope, name: str) -> GeneratedFiles:
         # 1. Emit the character sets and token rules of the `Lex` target.
         # 2. Emit one matcher function per production of the remaining targets,
         #    expanding calls on demand so recursive grammars terminate.
-        # 3. Emit the package entry point and return every written path.
+        # 3. Emit the package entry point and return every file.
         raise GeneratorError("the 'python' backend is not implemented yet")

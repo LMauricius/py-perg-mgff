@@ -147,6 +147,20 @@ def test_nested_prefixes_concatenate():
     assert inner.sources["list"].scope is inner
 
 
+def test_the_written_structure_lists_each_scope_and_macro_once():
+    root = parse_fixture_file(PREFIX)
+    util = root.subscopes["Util_"]
+    inner = util.subscopes["Inner_"]
+    parse_target = root.targets["Parse"]
+
+    # Parents first, prefix scopes before targets; absorbed names are skipped.
+    assert list(root.walk()) == [root, util, inner, parse_target]
+    assert list(root.own_sources()) == ["sep()by()"]
+    assert list(root.own_subscopes()) == ["Util_"]
+    assert list(util.own_sources()) == ["pair"]
+    assert list(inner.own_sources()) == ["list"]
+
+
 def test_a_prefixed_macro_is_called_by_its_local_name_from_within():
     root = parse_fixture_file(PREFIX)
     inner = root.subscopes["Util_"].subscopes["Inner_"]
@@ -213,3 +227,27 @@ def test_a_target_inside_a_prefix_scope_is_rejected():
 def test_a_target_inside_a_target_is_rejected():
     with pytest.raises(GrammarSyntaxError, match="inside another scope"):
         parse(itemize_text("t Outer (\n  d A = a\n  t Inner (\n    d B = b\n  )\n)\n"))
+
+
+# -- reading rules without the model ------------------------------------------
+
+
+def test_a_rule_reader_is_usable_without_the_grammar_model():
+    """`RuleReader` reads items; what a plain name becomes is the subclass's call."""
+    from pyperg.mgff.common.order import rule_tree_macro_order
+    from pyperg.mgff.common.rules import Reference, Sequence
+    from pyperg.mgff.systems import RuleReader, rule_tree_factory
+
+    class NamingReader(RuleReader):
+        def link(self, source):
+            return Reference(f"<{source.name}>")
+
+    scope = parse(
+        itemize_text("d A = B twice(B)\nd B = b\nd twice(R) = R R\n"), rule_tree_factory
+    )
+    rule = NamingReader(rule_tree_macro_order()).rule_for_items(
+        scope.sources["A"].options[0], scope
+    )
+    assert rule == Sequence(
+        [Reference("<B>"), Sequence([Reference("<B>"), Reference("<B>")])]
+    )

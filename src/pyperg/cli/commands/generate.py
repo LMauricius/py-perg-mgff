@@ -8,7 +8,7 @@ from pathlib import Path
 from ...diagnostics.source import SourceFile
 from ...generators import registry
 from ...mgff.itemizing.itemizer import itemize
-from ...mgff.systems.grammar import parse, rule_tree_factory, resolveGrammar
+from ...mgff.systems import parse, rule_tree_factory
 from .base import Command
 
 
@@ -40,17 +40,15 @@ class GenerateCommand(Command):
             print("generate: a file is required unless --list is given")
             return 2
 
-        # 1. Look the backend up first: the constructs it registers are in force
-        #    while the grammar is read, so they must be known before resolving.
+        # 1. Look the backend up first, so an unknown name fails before reading.
         backend = registry.load_generator(cli_args.generator)
 
-        # 2. Lex, parse and resolve the file into a model.
+        # 2. Lex and parse the file into its scopes.
         source = SourceFile.read_from_path(cli_args.file)
         fileScope = parse(itemize(source), rule_tree_factory)
-        model = resolveGrammar(fileScope, name=source.name, macros=backend.macros())
 
-        # 3. Run the backend over the model.
-        written_paths = backend.generate(model, Path(cli_args.out_dir))
+        # 3. Run the backend, which resolves the scopes with its own macros.
+        written_paths = backend.generate(fileScope, source.name, Path(cli_args.out_dir))
 
         # 4. Print the paths written.
         for path in written_paths:

@@ -35,7 +35,7 @@ flowchart LR
 
 Within a component the order of alternatives is not preserved: elimination
 rewrites the equations, and `|` versus `/` no longer has anything to attach to.
-Outside one, both markers keep the meaning `utils.regex` gives them.
+Outside one, both markers keep the meaning `utils.rules.regex` gives them.
 """
 
 from __future__ import annotations
@@ -45,14 +45,14 @@ from collections.abc import Callable, Mapping
 from ...diagnostics.errors import GeneratorError
 from ...mgff.common.rules import Reference, Rule, Sequence
 from ...mgff.systems.grammar import Production
-from ..utils.graph import (
+from ..utils.rules.graph import (
     callees_before_callers,
     mutually_recursive_groups,
     production_call_graph,
     productions_reachable_from,
 )
-from ..utils.regex import joined_as_alternatives, parenthesized_if_needed, joined_in_sequence
-from ..utils.walk import top_level_parts, referenced_production_names
+from ..utils.rules.regex import joined_as_alternatives, parenthesized_if_needed, joined_in_sequence
+from ..utils.rules.walk import top_level_parts, referenced_production_names
 
 #: Renders a rule, given a pattern for every reference it may make. Raises
 #: `GeneratorError` when the rule has no regular form of its own.
@@ -346,9 +346,15 @@ def patterns_for_all_productions(
     it is called. The start is left alone: nothing calls it.
     """
     wrap = wrap or (lambda name, pattern: pattern)
-    reachable = productions_reachable_from(start, production_call_graph(dict(productions)))
-    table = {name: productions[name] for name in reachable}
-    graph = production_call_graph(table)
+    # One graph over the whole table, cut down to what the start reaches. Cut in
+    # the table's own order, so the components are solved in an order that does
+    # not depend on how a set happens to hash.
+    whole = production_call_graph(
+        {name: production.rule for name, production in productions.items()}
+    )
+    reachable = productions_reachable_from(start, whole)
+    graph = {name: callees for name, callees in whole.items() if name in reachable}
+    table = {name: productions[name] for name in graph}
 
     patterns: dict[str, str] = {}
     reports = SelfEmbeddingReports()

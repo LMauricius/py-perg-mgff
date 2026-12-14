@@ -2,7 +2,7 @@
 
 Kate highlights with a stack of **contexts**. A context is an ordered list of
 rules; at every position the first rule that matches wins, and a rule may push
-another context, pop back, or stay. `utils.machine` derives that machine from a
+another context, pop back, or stay. `utils.model.machine` derives that machine from a
 grammar's `Parse` target, and this module writes it down:
 
     Machine                Kate
@@ -48,19 +48,19 @@ import sys
 
 from ...mgff.common.rules import Reference
 from ...mgff.systems.grammar import GrammarModel, Production, GrammarTarget
-from ..utils.styles import styles_of
-from ..utils.highlight import token_names_in_order
-from ..utils.machine import POP
-from ..utils.machine import Context as MachineContext
-from ..utils.machine import ContextRule as MachineRule
-from ..utils.machine import MachineBuilder
-from ..utils.pipeline import (
+from ..utils.attributes.styles import styles_of
+from ..utils.model.highlight import token_names_in_order
+from ..utils.model.machine import POP
+from ..utils.model.machine import Context as MachineContext
+from ..utils.model.machine import ContextRule as MachineRule
+from ..utils.model.machine import MachineBuilder
+from ..utils.model.pipeline import (
     all_productions_of_chain,
     rewrite_terminals_as_calls,
     target_stage_chain_of,
 )
-from ..utils.walk import literal_of, can_match_empty
-from ..utils.xmlwrite import Element
+from ..utils.rules.walk import literal_of, can_match_empty
+from ..utils.text.xmlwrite import Element
 from .rules import RuleBuilder, RuleContext
 from .styles import FALLBACK_STYLE, item_data_for_styles
 
@@ -80,7 +80,7 @@ class StyleAttributeTable:
 
     def attribute_for_production(self, production: Production) -> str:
         """Register a production's style and return the itemData's name."""
-        return self.attribute_for_styles(styles_of(production))
+        return self.attribute_for_styles(styles_of(production.attributes, production.name))
 
     def attribute_for_styles(self, styles: list[str]) -> str:
         """Register a set of styles and return the itemData's name."""
@@ -133,7 +133,7 @@ class ContextBuilder:
         """Build every context, in the order Kate should read them.
 
         The first context listed is the one a document starts in. A grammar of
-        several phases is spelled from the machine `utils.machine` derives, so
+        several phases is spelled from the machine `utils.model.machine` derives, so
         every context holds what its place in the grammar reaches and nothing
         else. A grammar of one phase is a machine of a single context, and is
         built straight from that phase's order.
@@ -149,7 +149,8 @@ class ContextBuilder:
         """Spell every context of the machine derived from the last phase."""
         assert self.stage_before_last is not None
         machine = MachineBuilder(
-            self.last_stage.target, token_names_in_order(self.stage_before_last.target)
+            self.last_stage.target.productions,
+            token_names_in_order(self.stage_before_last.target),
         ).build()
         # The context a document starts in comes first, which is how Kate reads
         # a definition: the first context listed is the initial one.
@@ -243,7 +244,7 @@ class ContextBuilder:
         element = self.start_context_element(TOKENS_CONTEXT)
         for name in token_names_in_order(target):
             production = target.productions[name]
-            if can_match_empty(production.rule, self.before_rules.find_production):
+            if can_match_empty(production.rule, self.before_rules.find_rule):
                 print(
                     f"pyperg: kate: token {production.name!r} can match the empty "
                     "string, so it is left out; a zero-width rule highlights nothing.",

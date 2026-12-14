@@ -35,15 +35,11 @@ and is reported naming the productions at fault.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 from ...diagnostics.errors import GeneratorError
 from ...mgff.common.rules import Choice, Reference, Repetition, Rule, Sequence
-from ...mgff.systems.grammar import Production
-from ..utils.graph import mutually_recursive_groups
-from ..utils.walk import can_match_empty, top_level_parts
-
-FindProduction = Callable[[str], Production | None]
+from ...mgff.systems.grammar import Production, rule_finder
+from ..utils.rules.graph import mutually_recursive_groups
+from ..utils.rules.walk import FindRule, can_match_empty, top_level_parts
 
 #: How many alternatives one production may grow to before substitution is
 #: called runaway. A cycle of a few rules stays far below it; one that does not
@@ -69,7 +65,7 @@ def _joined(options: list[Rule], symbol: str) -> Rule:
 # -- what a rule may begin with ----------------------------------------------
 
 
-def left_corner_names(node: Rule, find_production: FindProduction) -> list[str]:
+def left_corner_names(node: Rule, find_rule: FindRule) -> list[str]:
     """The productions a rule may begin its match with.
 
     The scan runs left to right and stops at the first part that has to consume
@@ -78,21 +74,21 @@ def left_corner_names(node: Rule, find_production: FindProduction) -> list[str]:
     `Expr` as well.
     """
     found: list[str] = []
-    _collect_left_corners(node, find_production, found)
+    _collect_left_corners(node, find_rule, found)
     return found
 
 
-def _collect_left_corners(node: Rule, find_production: FindProduction, found: list[str]) -> None:
+def _collect_left_corners(node: Rule, find_rule: FindRule, found: list[str]) -> None:
     for part in top_level_parts(node):
         if isinstance(part, Reference):
             if part.name not in found:
                 found.append(part.name)
         elif isinstance(part, Choice):
             for option in part.options:
-                _collect_left_corners(option, find_production, found)
+                _collect_left_corners(option, find_rule, found)
         elif isinstance(part, Repetition):
-            _collect_left_corners(part.body, find_production, found)
-        if not can_match_empty(part, find_production):
+            _collect_left_corners(part.body, find_rule, found)
+        if not can_match_empty(part, find_rule):
             return
 
 
@@ -103,12 +99,12 @@ def left_corner_graph(rules: dict[str, Production]) -> dict[str, list[str]]:
     drops one: a parser rule beginning with a token begins with something the
     cycles here are not about.
     """
-    find_production = rules.get
+    find_rule = rule_finder(rules)
     graph: dict[str, list[str]] = {}
     for name, production in rules.items():
         corners: list[str] = []
         for alternative in production.alternatives:
-            for found in left_corner_names(alternative, find_production):
+            for found in left_corner_names(alternative, find_rule):
                 if found in rules and found not in corners:
                     corners.append(found)
         graph[name] = corners
@@ -154,7 +150,7 @@ def _is_substitutable(
     name: str,
     production: Production,
     members: set[str],
-    find_production: FindProduction,
+    find_rule: FindRule,
     reports: LeftRecursionReports,
 ) -> bool:
     """Whether every alternative recursing into the component starts with the call.
@@ -165,7 +161,7 @@ def _is_substitutable(
     """
     readable = True
     for parts in _alternative_parts(production):
-        if not set(left_corner_names(_as_rule(parts), find_production)) & members:
+        if not set(left_corner_names(_as_rule(parts), find_rule)) & members:
             continue
         first = parts[0] if parts else None
         if not (isinstance(first, Reference) and first.name in members):
@@ -177,13 +173,13 @@ def _is_substitutable(
 def _check_antlr_reads_it(
     name: str,
     production: Production,
-    find_production: FindProduction,
+    find_rule: FindRule,
     reports: LeftRecursionReports,
 ) -> None:
     """The shapes ANTLR refuses in a rule it is left to read as left-recursive."""
     non_recursive = 0
     for parts in _alternative_parts(production):
-        if name not in left_corner_names(_as_rule(parts), find_production):
+        if name not in left_corner_names(_as_rule(parts), find_rule):
             non_recursive += 1
             continue
         first = parts[0] if parts else None
@@ -205,7 +201,7 @@ def rewrite_indirect_left_recursion(rules: dict[str, Production]) -> None:
     found in the *left-corner* graph rather than the call graph, because a rule
     calling another at the end of an alternative is no cycle ANTLR minds.
     """
-    find_production = rules.get
+    find_rule = rule_finder(rules)
     reports = LeftRecursionReports()
     components = [
         component
@@ -218,23 +214,23 @@ def rewrite_indirect_left_recursion(rules: dict[str, Production]) -> None:
         # Every member is read before any is judged, so a grammar with several
         # faults reports them all rather than the first.
         readable = [
-            _is_substitutable(name, rules[name], members, find_production, reports)
+            _is_substitutable(name, rules[name], members, find_rule, reports)
             for name in component
         ]
         if all(readable):
-            _remove_cycle(component, rules, find_production, reports)
+            _remove_cycle(component, rules, find_rule, reports)
 
     # What is left directly recursive has to be a shape ANTLR reads.
     for name, corners in left_corner_graph(rules).items():
         if name in corners:
-            _check_antlr_reads_it(name, rules[name], find_production, reports)
+            _check_antlr_reads_it(name, rules[name], find_rule, reports)
     reports.raise_if_any()
 
 
 def _remove_cycle(
     component: list[str],
     rules: dict[str, Production],
-    find_production: FindProduction,
+    find_rule: FindRule,
     reports: LeftRecursionReports,
 ) -> None:
     """Substitute the component's members into each other, closing each in turn."""
@@ -243,7 +239,7 @@ def _remove_cycle(
             _substitute(name, earlier, rules, reports)
             if reports.found:
                 return
-        _close_direct_recursion(name, rules[name], find_production, reports)
+        _close_direct_recursion(name, rules[name], find_rule, reports)
         if reports.found:
             return
 
@@ -275,7 +271,7 @@ def _substitute(
 def _close_direct_recursion(
     name: str,
     production: Production,
-    find_production: FindProduction,
+    find_rule: FindRule,
     reports: LeftRecursionReports,
 ) -> None:
     """Turn `A = A α | β` into the single alternative `β ( α )*`.
@@ -297,7 +293,7 @@ def _close_direct_recursion(
     if not openings:
         reports.add(name, "every alternative recurses, so it never ends")
         return
-    if any(can_match_empty(tail, find_production) for tail in tails):
+    if any(can_match_empty(tail, find_rule) for tail in tails):
         reports.add(
             name, "an alternative is nothing but the recursive call"
         )

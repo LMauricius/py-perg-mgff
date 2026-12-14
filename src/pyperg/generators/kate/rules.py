@@ -21,7 +21,7 @@ what may appear between them, and quietly widening a rule is worse than paying
 for an expression.
 
 The literal rows depend on **fusing**: MGFF spells a two-character token as two
-items, so `< =` is two single-character nodes until `utils.walk.merge_adjacent_literals`
+items, so `< =` is two single-character nodes until `utils.rules.walk.merge_adjacent_literals`
 merges them. Everything from `DetectChar` to `StringDetect` is unreachable
 without that step.
 """
@@ -33,12 +33,12 @@ from dataclasses import dataclass
 from ...diagnostics.errors import GeneratorError
 from ...mgff.common.characters import character_set_matched_by
 from ...mgff.common.rules import Rule, Repetition, Sequence
-from ...mgff.systems.grammar import Production
-from ..utils.naming import NameAllocator, safe_identifier
-from ..utils.regex import regex_of
-from ..utils.walk import top_level_parts, merge_adjacent_literals, literal_of
-from ..utils.words import is_word, is_word_bounded
-from ..utils.xmlwrite import Element
+from ...mgff.systems.grammar import Production, rule_finder
+from ..utils.text.naming import NameAllocator, safe_identifier
+from ..utils.rules.regex import regex_of
+from ..utils.rules.walk import top_level_parts, merge_adjacent_literals, literal_of
+from ..utils.text.words import is_word, is_word_bounded
+from ..utils.text.xmlwrite import Element
 
 #: The whitespace a `DetectSpaces` rule stands for.
 WHITESPACE = set(" \t\n\r\f\v")
@@ -100,6 +100,8 @@ class RuleBuilder:
 
     def __init__(self, productions: dict[str, Production]) -> None:
         self.productions = productions
+        #: The table read as rules alone, for the expressions that inline a call.
+        self.find_rule = rule_finder(productions)
         #: Generated `<list>` elements, by name, in the order they were made.
         self.lists: dict[str, list[str]] = {}
         self.list_names = NameAllocator()
@@ -171,7 +173,7 @@ class RuleBuilder:
             if rule is not None:
                 return rule
 
-        pattern = regex_of(fused, self.find_production)
+        pattern = regex_of(fused, self.find_rule)
         if pattern is None:
             raise GeneratorError(
                 "a rule that reaches itself cannot be matched by a single Kate rule; "

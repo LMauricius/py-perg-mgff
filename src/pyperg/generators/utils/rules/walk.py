@@ -12,14 +12,19 @@ regular expression.
 
 A `MacroCall` belongs to whichever macro built it, so nothing here reads one
 except through its arguments, which are ordinary rules.
+
+Nothing here depends on the resolved model. A reference is followed through a
+**`FindRule`** lookup (a name in, the rule it stands for out), so the same walks
+serve a resolved `GrammarModel` (through `mgff.systems.grammar.rule_finder`), a
+hand-built table in a test, or whatever structure a future backend keeps.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 
-from ...mgff.common.characters import character_set_matched_by
-from ...mgff.common.rules import (
+from ....mgff.common.characters import character_set_matched_by
+from ....mgff.common.rules import (
     Choice,
     MacroCall,
     Rule,
@@ -27,7 +32,11 @@ from ...mgff.common.rules import (
     Repetition,
     Sequence,
 )
-from ...mgff.systems.grammar import Production
+
+#: Follows a reference: the rule a name stands for, or None when it names
+#: nothing the caller is walking. The only thing the walks here ask of a grammar.
+FindRule = Callable[[str], Rule | None]
+
 
 def walk_rule_tree(node: Rule) -> Iterator[Rule]:
     """Every node of a tree, the node itself first."""
@@ -76,19 +85,22 @@ def referenced_production_names(node: Rule) -> list[str]:
     return [found.name for found in walk_rule_tree(node) if isinstance(found, Reference)]
 
 
-def can_match_empty(node: Rule, find_production: Callable[[str], Production | None]) -> bool:
+def distinct_referenced_names(node: Rule) -> list[str]:
+    """The names a rule calls, in the order first met, each once."""
+    return list(dict.fromkeys(referenced_production_names(node)))
+
+
+def can_match_empty(node: Rule, find_rule: FindRule) -> bool:
     """Whether a rule can match nothing at all.
 
-    A reference is followed through `find_production`; a reference that leads nowhere, or
+    A reference is followed through `find_rule`; a reference that leads nowhere, or
     back to itself, is treated as not nullable, which is the safe answer for a
     backend deciding whether it must consume input.
     """
-    return _can_match_empty(node, find_production, seen=set())
+    return _can_match_empty(node, find_rule, seen=set())
 
 
-def _can_match_empty(
-    node: Rule, find_production: Callable[[str], Production | None], seen: set[str]
-) -> bool:
+def _can_match_empty(node: Rule, find_rule: FindRule, seen: set[str]) -> bool:
     if isinstance(node, MacroCall):
         # A character set consumes a character. Any other macro is nullable only
         # when everything it wraps is, and one wrapping nothing is not: a
@@ -96,22 +108,22 @@ def _can_match_empty(
         if character_set_matched_by(node) is not None:
             return False
         return bool(node.arguments) and all(
-            _can_match_empty(argument, find_production, seen) for argument in node.arguments
+            _can_match_empty(argument, find_rule, seen) for argument in node.arguments
         )
     if isinstance(node, Sequence):
-        return all(_can_match_empty(item, find_production, seen) for item in node.items)
+        return all(_can_match_empty(item, find_rule, seen) for item in node.items)
     if isinstance(node, Repetition):
-        return node.minimum == 0 or _can_match_empty(node.body, find_production, seen)
+        return node.minimum == 0 or _can_match_empty(node.body, find_rule, seen)
     if isinstance(node, Choice):
-        return any(_can_match_empty(option, find_production, seen) for option in node.options)
+        return any(_can_match_empty(option, find_rule, seen) for option in node.options)
     # A reference, followed once: a cycle means it must consume something to
     # come back round, so reporting it as non-nullable is right.
     if node.name in seen:
         return False
-    production = find_production(node.name)
-    if production is None:
+    rule = find_rule(node.name)
+    if rule is None:
         return False
-    return _can_match_empty(production.rule, find_production, seen | {node.name})
+    return _can_match_empty(rule, find_rule, seen | {node.name})
 
 
 def top_level_parts(node: Rule) -> list[Rule]:

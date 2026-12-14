@@ -1,87 +1,83 @@
-"""A backend writing one HTML file per each production.
+"""A backend writing one HTML snippet per documented macro.
 
-The grammar is read without a starting macro, and written to human-readable HTML text.
-It uses a smart-ish transform of language matching rules into a number
-of partially-expanded code snippets, with styled HTML marks above the code.
-The partial expansion tries to not go too deep, so it will reference more complex constructs
-instead of expanding them.
+Not implemented yet: the files to write are chosen, and what goes in them is not.
+
+The grammar is read as it was written, not resolved into a model. A snippet
+describes a macro the way its author wrote it, so the structure a resolver
+flattens away (the prefix scopes, and the macros carrying parameters, which a
+resolver expands at every call) is exactly what this backend wants to keep.
 
 Three things set this backend apart from the others:
 
-- **No special handling of targets or parsing logic.** The productions are read as separate units,
-  with their references and structures read just enough to execute partial expansion of macros.
-- **html(...) macro attribute.** Each macro can define a custom HTML snippet
-  that it will be turned into by this generator. Macros with arguments can reference
-  their arguments inside the html() attribute, in which case the arguments will be transformed
-  into HTML too, rather than expanded into match rules.
-  If a macro doesn't have a html() attribute, the parametrized macros will be left as-is,
-  while those without arguments will be replaced by their expansion.
-- **A large number of output files.** The files will be written to the output directory.
-  One file per each macro without arguments.
-  The files are named as <TARGET>_<PREFIXES>_<PRODUCTION NAME>.html.
+- **No start and no phases.** Every macro is read as a unit of its own, wherever
+  it was written. Targets and prefix scopes only decide where its file goes.
+- **`html(…)` and `doc` attributes.** A macro carrying `doc` gets a file; one
+  carrying `html(…)` says what its snippet looks like, with its arguments and the
+  macros it names rendered in turn. A macro without parameters and without
+  `html(…)` is described by its expansion.
+- **Many output files.** One per documented macro without parameters, under one
+  directory per enclosing target and prefix scope, each name made an
+  identifier: `<out>/Parse/Expr.html`, `<out>/Util/pair.html`. A macro with no
+  alternatives and only attributes is a page of its own, which is how a page not
+  tied to any rule of the language is written.
 """
 
 from __future__ import annotations
-from typing import Iterable, Iterator
 
-from collections.abc import Mapping
+from collections.abc import Iterator
 from pathlib import Path
 
 from ...diagnostics.errors import GeneratorError
-from ...mgff.common.rules import Rule
-from ...mgff.systems.grammar import GrammarModel, Production
-from ...mgff.systems.grammar import GrammarTarget
+from ...mgff.semantics.scope import MacroSource, Scope
+from ...mgff.systems.attributes import collect_attributes
 from ..base import Generator
+from ..utils.text.output import GeneratedFiles
+from ..utils.text.naming import safe_identifier
+
+#: The attribute that asks for a file.
+DOC_ATTRIBUTE = "doc"
+
+
+def _scope_path(scope: Scope) -> Path:
+    """The directories a scope's macros are written under, the file scope's first.
+
+    Each name passes through `safe_identifier`: a grammar names its scopes
+    freely, and a name reaching the file system must not be able to leave the
+    output directory.
+    """
+    names: list[str] = []
+    while scope.parent is not None:
+        names.append(safe_identifier(scope.name, fallback="scope"))
+        scope = scope.parent
+    return Path(*reversed(names))
 
 
 class HtmlGenerator(Generator):
-    """Writes a HTML file per each production the grammar describes."""
+    """Writes one HTML snippet per documented macro the grammar defines."""
 
     name = "html"
-    description = "write a HTML file describing each production"
+    description = "write an HTML snippet per documented macro (not implemented yet)"
 
-    def __init__(self) -> None:
-        #: The table `productions_to_read` settled, for `wrapped_in_capture_group` to look a name up in.
-        self.productions: dict[str, Production] = {}
+    def files(self, fileScope: Scope, name: str) -> GeneratedFiles:
+        return {
+            f"{relative.as_posix()}.html": self.render(source) + "\n"
+            for relative, source in self.iterate(fileScope)
+            if DOC_ATTRIBUTE in collect_attributes(source)
+        }
 
-    def generate(self, model: GrammarModel, out_dir: Path) -> Iterable[Path]:
-        for prodpath, prod in self.iterate([model.globals] + model.targets):
-            path = out_dir / f"{prodpath}.html"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(self.render(prod, model) + "\n", encoding="utf-8")
-            yield path
+    def iterate(self, fileScope: Scope) -> Iterator[tuple[Path, MacroSource]]:
+        """Every macro written without parameters, with the file path it gets.
 
-    # -- the pattern -------------------------------------------------------
-
-    def iterate(
-        self, targets: Iterable[GrammarTarget]
-    ) -> Iterator[tuple[str, Production]]:
+        The path is relative and has no suffix: the enclosing targets and prefix
+        scopes as directories, then the macro's own name. A macro absorbed by a
+        prefix is listed once, where it was written.
         """
-        Iterates over (name, prod) tuples,
-        for all non-parametrized productions in all targets and prefixes.
-        The target and prefix structure is separated by '/' in the name
-        """
-        # for t in targets:
-        #    for subt in t.
-        # for p in model.target:
-        yield (Path(), Production())
+        for scope in fileScope.walk():
+            directory = _scope_path(scope)
+            for source in scope.own_sources().values():
+                if not source.parameters:
+                    yield directory / safe_identifier(source.name, fallback="macro"), source
 
-    def render(self, prod: Production, model: GrammarModel) -> str:
-        """The whole grammar as one pattern, without touching the file system."""
-        productions = self.productions_to_read(model)
-        pattern = patterns_for_all_productions(
-            productions, START, self.render_rule, self.wrapped_in_capture_group
-        )[START]
-
-        # A capture group inside a production reached twice is written twice, and
-        # a name may only be used once in a pattern.
-        duplicates = _duplicate_capture_names(pattern)
-        if duplicates:
-            listed = ", ".join(repr(name) for name in duplicates)
-            raise GeneratorError(
-                f"the capture group {listed} would appear more than once in the "
-                "expression, which no engine allows; a production carrying "
-                "`store` is written out wherever it is called, so a stored "
-                "production may only be reached once"
-            )
-        return pattern
+    def render(self, source: MacroSource) -> str:
+        """One macro as an HTML snippet."""
+        raise GeneratorError("the 'html' backend does not render snippets yet")

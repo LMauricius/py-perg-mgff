@@ -6,19 +6,20 @@ import pytest
 
 from pyperg.diagnostics.errors import GeneratorError
 from pyperg.generators.kate import KateGenerator
-from pyperg.generators.utils.highlight import token_names_in_order
-from pyperg.generators.utils.machine import (
+from pyperg.generators.utils.model.highlight import token_names_in_order
+from pyperg.generators.utils.model.machine import (
     INLINE,
     POP,
     SPAN,
     STAY,
     TOKEN,
     Classifier,
+    LineSplitter,
     MachineBuilder,
 )
-from pyperg.generators.utils.regex import regex_of
+from pyperg.generators.utils.rules.regex import regex_of
 from pyperg.mgff.itemizing.itemizer import itemize_text
-from pyperg.mgff.systems.grammar import parse, rule_tree_factory, resolveGrammar
+from pyperg.mgff.systems import parse, rule_finder, rule_tree_factory, resolveGrammar
 
 MGFF = Path(__file__).parent.parent / "examples" / "mgff.mgff"
 
@@ -55,7 +56,7 @@ def build_machine_from_text(text: str, name: str = "<test>"):
     lex_target = model.target("Lex")
     return (
         MachineBuilder(
-            parse_target, token_names_in_order(lex_target) if lex_target else []
+            parse_target.productions, token_names_in_order(lex_target) if lex_target else []
         ).build(),
         parse_target,
     )
@@ -78,25 +79,25 @@ def patterns_for_context(context, find_production) -> list[str]:
 
 def test_a_production_that_brackets_something_is_a_span():
     _, parse_target = build_machine_from_text(LINES)
-    classifier = Classifier(parse_target)
+    classifier = Classifier(parse_target.productions)
     assert classifier.role_of(parse_target.productions["Group"]) == SPAN
 
 
 def test_a_production_that_runs_to_a_line_break_is_a_span():
     _, parse_target = build_machine_from_text(LINES)
-    classifier = Classifier(parse_target)
+    classifier = Classifier(parse_target.productions)
     assert classifier.role_of(parse_target.productions["Definition"]) == SPAN
 
 
 def test_a_styled_production_with_a_regular_form_is_a_token():
     _, parse_target = build_machine_from_text(LINES)
-    classifier = Classifier(parse_target)
+    classifier = Classifier(parse_target.productions)
     assert classifier.role_of(parse_target.productions["Marker"]) == TOKEN
 
 
 def test_an_unclassed_production_is_transparent():
     _, parse_target = build_machine_from_text(LINES)
-    classifier = Classifier(parse_target)
+    classifier = Classifier(parse_target.productions)
     assert classifier.role_of(parse_target.productions["Items"]) == INLINE
 
 
@@ -118,14 +119,14 @@ def test_a_marker_is_a_keyword_only_where_a_line_may_open_with_one():
     inside_context = context_of(
         machine, next(rule.push for rule in start_context.rules if rule.push)
     )
-    assert "d" in patterns_for_context(start_context, parse_target.productions.get)
-    assert "d" not in patterns_for_context(inside_context, parse_target.productions.get)
+    assert "d" in patterns_for_context(start_context, rule_finder(parse_target.productions))
+    assert "d" not in patterns_for_context(inside_context, rule_finder(parse_target.productions))
 
 
 def test_a_group_holds_what_its_own_lines_hold_and_no_more():
     machine, parse_target = build_machine_from_text(LINES)
     group = context_of(machine, "Group")
-    assert "d" not in patterns_for_context(group, parse_target.productions.get)
+    assert "d" not in patterns_for_context(group, rule_finder(parse_target.productions))
     # It closes on its bracket rather than at the end of a line, so it nests.
     assert group.line_end == STAY
     assert [rule.pop for rule in group.rules if rule.pop] == [1]
@@ -156,7 +157,7 @@ def test_no_rule_of_a_context_can_match_nothing():
     for context in machine.contexts.values():
         for rule in context.rules:
             if not rule.match.look_ahead:
-                pattern = regex_of(rule.match.rule, parse_target.productions.get)
+                pattern = regex_of(rule.match.rule, rule_finder(parse_target.productions))
                 assert pattern != "" and pattern is not None
 
 
@@ -181,7 +182,7 @@ def test_a_role_reaching_past_its_line_carries_on_into_a_context_of_its_own():
     # The scope below knows none of them: `|` is an alternative only here.
     start_context = context_of(machine, machine.start)
     assert "\\|" not in patterns_for_context(
-        start_context, parse_target.productions.get
+        start_context, rule_finder(parse_target.productions)
     )
 
 
@@ -278,7 +279,7 @@ def test_a_production_is_classified_the_same_whoever_asks_first():
 
     roles_per_starting_production = []
     for first_asked in ("X", "Y"):
-        classifier = Classifier(parse_target)
+        classifier = Classifier(parse_target.productions)
         classifier.role_of(parse_target.productions[first_asked])
         roles_per_starting_production.append(
             {
@@ -287,3 +288,20 @@ def test_a_production_is_classified_the_same_whoever_asks_first():
             }
         )
     assert roles_per_starting_production[0] == roles_per_starting_production[1]
+
+
+# -- the parts on their own ---------------------------------------------------
+
+
+def test_the_line_splitter_needs_only_a_lookup():
+    """No classifier and no model: a table of rules says what is transparent."""
+    fileScope = parse(itemize_text("d A = a NL b\nd NL = \\n\n"), rule_tree_factory)
+    table = resolveGrammar(fileScope, "<test>", KateGenerator().macros()).globals.productions
+    find_rule = rule_finder(table)
+
+    followed = LineSplitter(find_rule).split_at_line_breaks(table["A"].rule)
+    assert len(followed.matched_on_this_line) == 1  # `a`; the break is seen through `NL`
+    assert len(followed.left_for_next_line) == 1  # `b`
+
+    opaque = LineSplitter(lambda name: None).split_at_line_breaks(table["A"].rule)
+    assert opaque.left_for_next_line == []  # `NL` is a part like any other

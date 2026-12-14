@@ -11,34 +11,35 @@ the match is:
               > autoclass style(Comment)
 
 Classes are free text. Nothing here validates them, because nothing here decides
-what they are for: a later phase reading a list of matches — see `utils.pipeline`
+what they are for: a later phase reading a list of matches — see `model.pipeline`
 — matches its terminals against them, so a class is whatever the grammar wants to
 say a match may be recognised by. `class(Float Number Literal)` says a number is
 all three, and a later phase naming any one of them finds it.
 
-How a match should *look* is a different question, and `utils.styles` answers it.
+How a match should *look* is a different question, and `utils.attributes.styles` answers it.
 """
 
 from __future__ import annotations
 
-from ...diagnostics.errors import GeneratorError
-from ...mgff.systems.grammar import Production
+from ....diagnostics.errors import GeneratorError
+from ....mgff.systems.attributes import Attributes
 
-def match_classes_of(production: Production) -> list[str]:
-    """The classes a production's match carries, empty when it carries none.
 
-    `class(…)` names them outright; `autoclass` takes the macro's own name,
-    verbatim. A production asking for neither is unclassed, and nothing but its
-    name can reach it.
+def match_classes_of(attributes: Attributes, name: str) -> list[str]:
+    """The classes a match carries, empty when its attributes ask for none.
+
+    `class(…)` names them outright; `autoclass` takes `name` verbatim, which is
+    the name of whatever carries the attributes (a production, a macro). A match
+    asking for neither is unclassed, and nothing but its name can reach it.
     """
-    if "class" in production.attributes:
-        classes = production.attributes["class"]
+    if "class" in attributes:
+        classes = attributes["class"]
         if not classes:
             raise GeneratorError(
-                f"`class` on {production.name!r} needs at least one class, "
+                f"`class` on {name!r} needs at least one class, "
                 "as in `> class(Keyword)`"
             )
         return classes
-    if "autoclass" in production.attributes:
-        return [production.name]
+    if "autoclass" in attributes:
+        return [name]
     return []

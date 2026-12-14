@@ -35,15 +35,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ...diagnostics.errors import GeneratorError
-from ...mgff.common.characters import character_set_matched_by
-from ...mgff.common.rules import Choice, Reference, Rule
-from ...mgff.itemizing.escapes import escape_character
-from ...mgff.systems.grammar import GrammarModel, Production, GrammarTarget
-from .classes import match_classes_of
-from .settings import setting_value
-from .streams import pushed_list_names_of
-from .walk import referenced_production_names, rewrite_rule_tree
+from ....diagnostics.errors import GeneratorError
+from ....mgff.common.characters import character_set_matched_by
+from ....mgff.common.rules import Choice, Reference, Rule
+from ....mgff.itemizing.escapes import escape_character
+from ....mgff.systems.grammar import GrammarModel, Production, GrammarTarget
+from ..attributes.classes import match_classes_of
+from ..attributes.settings import setting_value
+from ..attributes.streams import pushed_list_names_of
+from ..rules.walk import referenced_production_names, rewrite_rule_tree
 
 #: The phase every backend reading a chain of them ends at.
 FINAL_TARGET = "Parse"
@@ -186,7 +186,7 @@ def productions_pushing_to(
     return [
         production
         for production in stage.previous.target.productions.values()
-        if list_name in pushed_list_names_of(production)
+        if list_name in pushed_list_names_of(production.attributes, production.name)
     ]
 
 
@@ -255,7 +255,7 @@ def _productions_by_class(
     """Which productions of the previous phase answer to each class."""
     found: dict[str, list[str]] = {}
     for production in productions_pushing_to(stage, list_name):
-        for name in match_classes_of(production):
+        for name in match_classes_of(production.attributes, production.name):
             found.setdefault(name, []).append(production.name)
     return found
 

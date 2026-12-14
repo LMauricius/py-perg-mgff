@@ -9,22 +9,16 @@ import argparse
 
 from ...diagnostics.source import SourceFile
 from ...mgff.semantics.parser import parse
-from ...mgff.semantics.scope import Scope
+from ...mgff.semantics.scope import Scope, TargetScope
 from ...mgff.itemizing.itemizer import itemize
 from .base import Command
 
 
-def _count_macros_and_targets(scope: Scope) -> tuple[int, int]:
-    """The macros and targets of a scope tree, counting each definition once."""
-    macros = sum(1 for macro in scope.sources.values() if macro.scope is scope)
-    targets = len(scope.targets)
-    for child in list(scope.subscopes.values()) + list(scope.targets.values()):
-        # Skip what a prefix scope handed up; it is counted where it was defined.
-        if child.parent is not scope:
-            continue
-        child_macros, child_targets = _count_macros_and_targets(child)
-        macros += child_macros
-        targets += child_targets
+def _count_macros_and_targets(root: Scope) -> tuple[int, int]:
+    """The macros and targets written in a scope tree, each counted once."""
+    scopes = list(root.walk())
+    macros = sum(len(scope.own_sources()) for scope in scopes)
+    targets = sum(isinstance(scope, TargetScope) for scope in scopes)
     return macros, targets
 
 

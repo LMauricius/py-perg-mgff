@@ -7,47 +7,48 @@ from pyperg.mgff.common.characters import CHARACTER_SET
 from pyperg.mgff.common.charset import parse_character_set
 from pyperg.mgff.common.rules import Choice, MacroCall, Reference, Repetition, Sequence
 from pyperg.mgff.common.order import rule_tree_macro_order
-from pyperg.mgff.systems.grammar import (
+from pyperg.mgff.systems import (
     Production,
     parse,
     rule_tree_factory,
     resolveGrammar,
 )
 from pyperg.diagnostics.errors import GeneratorError
-from pyperg.generators.utils.classes import match_classes_of
-from pyperg.generators.utils.pipeline import (
+from pyperg.generators.utils.attributes.classes import match_classes_of
+from pyperg.generators.utils.model.pipeline import (
     rewrite_terminals_as_calls,
     target_stage_chain_of,
 )
-from pyperg.generators.utils.emit import Emitter
-from pyperg.generators.utils.naming import safe_file_name
-from pyperg.generators.utils.graph import (
+from pyperg.generators.utils.text.emit import Emitter
+from pyperg.generators.utils.text.output import path_inside, write_files
+from pyperg.generators.utils.text.naming import safe_file_name
+from pyperg.generators.utils.rules.graph import (
     mutually_recursive_groups,
     productions_reachable_from,
     recursive_names,
     production_call_graph,
     callees_before_callers,
 )
-from pyperg.generators.utils.naming import (
+from pyperg.generators.utils.text.naming import (
     NameAllocator,
     pascal_case,
     safe_identifier,
     snake_case,
 )
-from pyperg.generators.utils.regex import (
+from pyperg.generators.utils.rules.regex import (
     joined_as_alternatives,
     character_class,
     regex_of,
 )
-from pyperg.generators.utils.styles import styles_of
-from pyperg.generators.utils.walk import (
+from pyperg.generators.utils.attributes.styles import styles_of
+from pyperg.generators.utils.rules.walk import (
     merge_adjacent_literals,
     literal_of,
     can_match_empty,
     referenced_production_names,
     rewrite_rule_tree,
 )
-from pyperg.generators.utils.xmlwrite import Element, escape_attribute
+from pyperg.generators.utils.text.xmlwrite import Element, escape_attribute
 
 
 def character_set_call(text: str) -> MacroCall:
@@ -93,13 +94,13 @@ def test_references_are_reported_in_order():
 
 
 def test_can_match_empty_follows_references():
-    table = {"A": production("A", Repetition(character_set_call("a"), 0, None, "*"))}
+    table = {"A": Repetition(character_set_call("a"), 0, None, "*")}
     assert can_match_empty(Reference("A"), table.get)
     assert not can_match_empty(character_set_call("a"), table.get)
 
 
 def test_a_recursive_production_cannot_match_empty():
-    table = {"A": production("A", Reference("A"))}
+    table = {"A": Reference("A")}
     assert not can_match_empty(Reference("A"), table.get)
 
 
@@ -108,8 +109,8 @@ def test_a_recursive_production_cannot_match_empty():
 
 def test_the_call_graph_drops_names_outside_the_table():
     table = {
-        "A": production("A", Sequence([Reference("B"), Reference("Elsewhere")])),
-        "B": production("B", character_set_call("b")),
+        "A": Sequence([Reference("B"), Reference("Elsewhere")]),
+        "B": character_set_call("b"),
     }
     assert production_call_graph(table) == {"A": ["B"], "B": []}
 
@@ -161,13 +162,13 @@ def test_an_optional_group_is_bracketed_before_its_quantifier():
 
 
 def test_a_reference_is_inlined():
-    table = {"Digit": production("Digit", character_set_call("0-9"))}
+    table = {"Digit": character_set_call("0-9")}
     rule = Repetition(Reference("Digit"), 1, None, "+")
     assert regex_of(rule, table.get) == "[0-9]+"
 
 
 def test_a_recursive_rule_has_no_regular_form():
-    table = {"A": production("A", Sequence([character_set_call("a"), Reference("A")]))}
+    table = {"A": Sequence([character_set_call("a"), Reference("A")])}
     assert regex_of(Reference("A"), table.get) is None
 
 
@@ -301,46 +302,35 @@ def test_the_emitter_tracks_indentation_depth():
 # -- classes and styles -----------------------------------------------------
 
 
-def production_with_attributes(name: str, **attributes) -> Production:
-    """A production carrying nothing but its name and its attributes."""
-    return Production(name=name, attributes=dict(attributes))
-
-
 def test_a_class_is_kept_exactly_as_it_was_written():
     """Classes are free text: a later phase matches its terminals against them."""
-    assert match_classes_of(
-        production_with_attributes("LParen", **{"class": ["\\("]})
-    ) == ["\\("]
-    assert match_classes_of(
-        production_with_attributes("Number", **{"class": ["Float", "Literal"]})
-    ) == [
+    assert match_classes_of(dict(**{"class": ["\\("]}), "LParen") == ["\\("]
+    assert match_classes_of(dict(**{"class": ["Float", "Literal"]}), "Number") == [
         "Float",
         "Literal",
     ]
 
 
 def test_autoclass_is_the_macros_own_name():
-    assert match_classes_of(production_with_attributes("Comment", autoclass=[])) == [
+    assert match_classes_of(dict(autoclass=[]), "Comment") == [
         "Comment"
     ]
 
 
 def test_a_production_asking_for_no_class_has_none():
-    assert match_classes_of(production_with_attributes("Space")) == []
+    assert match_classes_of(dict(), "Space") == []
 
 
 def test_an_empty_class_is_reported():
     with pytest.raises(GeneratorError, match="needs at least one class"):
-        match_classes_of(production_with_attributes("Int", **{"class": []}))
+        match_classes_of(dict(**{"class": []}), "Int")
 
 
 def test_a_style_is_the_vocabulary_plus_its_qualifiers():
-    assert styles_of(production_with_attributes("Op", style=["Operator"])) == [
+    assert styles_of(dict(style=["Operator"]), "Op") == [
         "Operator"
     ]
-    assert styles_of(
-        production_with_attributes("If", style=["Keyword", "Control"])
-    ) == [
+    assert styles_of(dict(style=["Keyword", "Control"]), "If") == [
         "Keyword",
         "Control",
     ]
@@ -348,18 +338,18 @@ def test_a_style_is_the_vocabulary_plus_its_qualifiers():
 
 def test_a_production_asking_for_no_style_is_unstyled():
     """Nothing is derived from a name, so an unstyled match stays unstyled."""
-    assert styles_of(production_with_attributes("Comment")) == []
+    assert styles_of(dict(), "Comment") == []
 
 
 def test_a_style_outside_the_vocabulary_is_reported():
     with pytest.raises(GeneratorError, match="is no highlighting style"):
-        styles_of(production_with_attributes("Int", style=["Mine"]))
+        styles_of(dict(style=["Mine"]), "Int")
     with pytest.raises(GeneratorError, match="needs a style"):
-        styles_of(production_with_attributes("Int", style=[]))
+        styles_of(dict(style=[]), "Int")
 
 
 def test_only_the_first_name_of_a_style_has_to_be_known():
-    assert styles_of(production_with_attributes("If", style=["Keyword", "Mine"])) == [
+    assert styles_of(dict(style=["Keyword", "Mine"]), "If") == [
         "Keyword",
         "Mine",
     ]
@@ -497,3 +487,33 @@ def test_a_rewrite_replaces_a_node_without_walking_into_what_replaces_it():
 def test_a_file_name_can_only_name_a_file(name, expected):
     """A grammar names itself, and that name may not become a path."""
     assert safe_file_name(name) == expected
+
+
+# -- writing files ------------------------------------------------------------
+
+
+def test_files_are_written_under_the_output_directory(tmp_path):
+    written = write_files(tmp_path / "out", {"a.txt": "a\n", "deep/b.txt": "b\n"})
+    assert written == [tmp_path / "out" / "a.txt", tmp_path / "out" / "deep" / "b.txt"]
+    assert written[1].read_text(encoding="utf-8") == "b\n"
+
+
+@pytest.mark.parametrize("relative", ["../x.txt", "a/../../x.txt", "/abs/x.txt", "", "."])
+def test_a_path_leaving_the_output_directory_is_rejected(tmp_path, relative):
+    with pytest.raises(GeneratorError, match="outside"):
+        path_inside(tmp_path / "out", relative)
+
+
+def test_nothing_is_written_when_one_path_is_rejected(tmp_path):
+    with pytest.raises(GeneratorError):
+        write_files(tmp_path / "out", {"fine.txt": "", "../pwned.txt": ""})
+    assert not list(tmp_path.iterdir())
+
+
+def test_a_link_leading_out_of_the_output_directory_is_rejected(tmp_path):
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    (out_dir / "link").symlink_to(tmp_path)
+    with pytest.raises(GeneratorError, match="outside"):
+        write_files(out_dir, {"link/x.txt": ""})
+    assert not (tmp_path / "x.txt").exists()
