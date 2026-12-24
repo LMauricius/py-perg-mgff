@@ -1,0 +1,24 @@
+# Canonical JSON recognition factory (match layer).
+
+d complement(CHARS) = (any)&(not( CHARS ))
+
+t Parse (
+    d File =     value
+    d ws =      (\_|\t|\r|\n)*
+    d digit =   0-9
+    d onenine = 1-9
+    d hexd =    0-9|a-f|A-F
+    d strchar = complement( "|\\|\0-\t|\n|\r )
+    d esc =     \\ \\ ((
+            u hexd hexd hexd hexd
+        )|(
+            "|\\|/|b|f|n|r|t
+        ))
+    d string =  " ((strchar)|(esc))* "
+    d int =     (-)? (0)|(onenine (digit)*)
+    d number =  int ( . (digit)+ )?   ( e|E (+|-)? (digit)+ )?
+    d value =   ws (string)|(number)|(object)|(array)|(t r u e)|(f a l s e)|(n u l l) ws
+    d member =  ws string ws : value
+    d array =   [ ws (value (, value)*)? ]
+    d object =  { ws (member (, member)*)? }
+)

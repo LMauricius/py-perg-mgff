@@ -36,6 +36,8 @@ from .utils.text.output import GeneratedFiles, write_files
 class Generator(ABC):
     """A backend turning a parsed grammar into output files.
 
+    The backend resolves the file scope itself: what a scope means (and which
+    macros are in force while reading it) is the backend's to decide.
     Backends are instantiated without arguments and are stateless between runs.
     """
 
