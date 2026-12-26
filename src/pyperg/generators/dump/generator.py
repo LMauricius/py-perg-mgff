@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from ...mgff.semantics.scope import Scope
+from ...mgff.itemizing.cst import render_item
+from ...mgff.systems.attributes import Attributes
 from ...mgff.systems.grammar import GrammarModel, resolveGrammar
 from ..base import Generator
 from ..utils.text.output import GeneratedFiles
@@ -37,9 +39,6 @@ class DumpGenerator(Generator):
         return "\n".join(lines) + "\n"
 
 
-def _render_attributes(attributes: dict[str, list[str]]) -> str:
+def _render_attributes(attributes: Attributes) -> str:
     """Attributes as they were written, arguments included."""
-    return "  ".join(
-        name if not arguments else f"{name}({' '.join(arguments)})"
-        for name, arguments in attributes.items()
-    )
+    return "  ".join(render_item(item) for items in attributes.values() for item in items)

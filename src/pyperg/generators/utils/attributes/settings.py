@@ -27,13 +27,13 @@ def setting_value(
     attributes: Attributes, key: str, default: str | None = None
 ) -> str | None:
     """One attribute as a single value, or a default when it was not written."""
-    values = attributes.get(key)
+    values = attributes[key].texts if key in attributes else []
     return " ".join(values) if values else default
 
 
 def setting_values(attributes: Attributes, key: str) -> list[str]:
     """Every argument of one attribute, or an empty list when it was not written."""
-    return list(attributes.get(key) or ())
+    return attributes[key].texts if key in attributes else []
 
 
 def language_name(attributes: Attributes, grammar_name: str) -> str:

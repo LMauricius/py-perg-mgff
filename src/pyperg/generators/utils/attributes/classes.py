@@ -33,7 +33,7 @@ def match_classes_of(attributes: Attributes, name: str) -> list[str]:
     asking for neither is unclassed, and nothing but its name can reach it.
     """
     if "class" in attributes:
-        classes = attributes["class"]
+        classes = attributes["class"].texts
         if not classes:
             raise GeneratorError(
                 f"`class` on {name!r} needs at least one class, "

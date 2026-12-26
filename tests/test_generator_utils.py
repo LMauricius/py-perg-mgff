@@ -9,6 +9,7 @@ from pyperg.mgff.common.rules import Choice, MacroCall, Reference, Repetition, S
 from pyperg.mgff.common.order import rule_tree_macro_order
 from pyperg.mgff.systems import (
     Production,
+    AttributeItems,
     parse,
     rule_tree_factory,
     resolveGrammar,
@@ -302,35 +303,44 @@ def test_the_emitter_tracks_indentation_depth():
 # -- classes and styles -----------------------------------------------------
 
 
+def attributes_of(text: str):
+    """Attributes read from one line written as MGFF, e.g. `style(Keyword)`."""
+    attributes: dict[str, AttributeItems] = {}
+    for line in itemize_text(text).lines:
+        for item in line.items:
+            attributes.setdefault(item.text, AttributeItems()).append(item)
+    return attributes
+
+
 def test_a_class_is_kept_exactly_as_it_was_written():
     """Classes are free text: a later phase matches its terminals against them."""
-    assert match_classes_of(dict(**{"class": ["\\("]}), "LParen") == ["\\("]
-    assert match_classes_of(dict(**{"class": ["Float", "Literal"]}), "Number") == [
+    assert match_classes_of(attributes_of("class(\\()"), "LParen") == ["\\("]
+    assert match_classes_of(attributes_of("class(Float Literal)"), "Number") == [
         "Float",
         "Literal",
     ]
 
 
 def test_autoclass_is_the_macros_own_name():
-    assert match_classes_of(dict(autoclass=[]), "Comment") == [
+    assert match_classes_of(attributes_of("autoclass"), "Comment") == [
         "Comment"
     ]
 
 
 def test_a_production_asking_for_no_class_has_none():
-    assert match_classes_of(dict(), "Space") == []
+    assert match_classes_of(attributes_of(""), "Space") == []
 
 
 def test_an_empty_class_is_reported():
     with pytest.raises(GeneratorError, match="needs at least one class"):
-        match_classes_of(dict(**{"class": []}), "Int")
+        match_classes_of(attributes_of("class()"), "Int")
 
 
 def test_a_style_is_the_vocabulary_plus_its_qualifiers():
-    assert styles_of(dict(style=["Operator"]), "Op") == [
+    assert styles_of(attributes_of("style(Operator)"), "Op") == [
         "Operator"
     ]
-    assert styles_of(dict(style=["Keyword", "Control"]), "If") == [
+    assert styles_of(attributes_of("style(Keyword Control)"), "If") == [
         "Keyword",
         "Control",
     ]
@@ -338,18 +348,18 @@ def test_a_style_is_the_vocabulary_plus_its_qualifiers():
 
 def test_a_production_asking_for_no_style_is_unstyled():
     """Nothing is derived from a name, so an unstyled match stays unstyled."""
-    assert styles_of(dict(), "Comment") == []
+    assert styles_of(attributes_of(""), "Comment") == []
 
 
 def test_a_style_outside_the_vocabulary_is_reported():
     with pytest.raises(GeneratorError, match="is no highlighting style"):
-        styles_of(dict(style=["Mine"]), "Int")
+        styles_of(attributes_of("style(Mine)"), "Int")
     with pytest.raises(GeneratorError, match="needs a style"):
-        styles_of(dict(style=[]), "Int")
+        styles_of(attributes_of("style()"), "Int")
 
 
 def test_only_the_first_name_of_a_style_has_to_be_known():
-    assert styles_of(dict(style=["Keyword", "Mine"]), "If") == [
+    assert styles_of(attributes_of("style(Keyword Mine)"), "If") == [
         "Keyword",
         "Mine",
     ]

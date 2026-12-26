@@ -248,9 +248,21 @@ so a production rewritten later is seen as it now is.
 
 ## Reading attributes
 
-Attributes arrive as `Attributes`, a plain `dict[str, list[str]]` mapping each
-name to its arguments. `> token class(Keyword Control)` reads as
-`{"token": [], "class": ["Keyword", "Control"]}`.
+Attributes arrive as `Attributes`, a plain `dict[str, AttributeItems]` mapping
+each name to every item written for it. An attribute is kept as an ordinary
+item, exactly as written, so it can be read in either of two ways.
+
+- **As words.** `texts` flattens the arguments of every occurrence into text,
+  which is all most attributes need. `> token class(Keyword Control)` gives
+  `attributes["token"].texts == []` and
+  `attributes["class"].texts == ["Keyword", "Control"]`. `arguments` gives the
+  same flattening as items.
+- **As a call.** Each element is the whole item, groups included. Read it like
+  any other call: `item.groups`, and `Group.items()` for the items of one group
+  regardless of its line breaks.
+
+Occurrences accumulate in the order they were written, repeats included: an
+attribute written twice (or spliced in twice from named lists) appears twice.
 
 MGFF gives no attribute a meaning. The ones several backends agree on are read
 by `utils.attributes`:

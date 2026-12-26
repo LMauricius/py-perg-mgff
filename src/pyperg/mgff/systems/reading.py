@@ -34,7 +34,7 @@ from typing import cast
 
 from ...diagnostics.errors import SemanticError
 from ..common.rules import Choice, Rule, Sequence
-from ..itemizing.cst import Group, Item, items_in_group, render_item
+from ..itemizing.cst import Group, Item, render_item
 from ..semantics.expand import expand_alternatives
 from ..semantics.macros import Macro, MacroDefinition, ProduceCall, ScopeLookupPoint
 from ..semantics.scope import MacroSource, Scope, signature_of
@@ -167,10 +167,10 @@ class RuleReader(ABC):
     def read_argument(self, value: object, scope: Scope, depth: int) -> object:
         """A group (or a list of groups) as the rule it holds; anything else unchanged."""
         if isinstance(value, Group):
-            return self.rule_for_items(items_in_group(value), scope, depth)
+            return self.rule_for_items(list(value.items()), scope, depth)
         if isinstance(value, list) and all(isinstance(one, Group) for one in value):
             return [
-                self.rule_for_items(items_in_group(one), scope, depth) for one in value
+                self.rule_for_items(list(one.items()), scope, depth) for one in value
             ]
         return value
 

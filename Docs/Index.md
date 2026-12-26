@@ -49,7 +49,7 @@ flowchart LR
 | Module        | Holds                                                                    |
 | ------------- | ------------------------------------------------------------------------ |
 | `itemizer.py` | `itemize(source)`, `itemize_text(text, name)`                            |
-| `cst.py`      | The node types; `signature_of`, `items_in_group`, `render_item`         |
+| `cst.py`      | The node types; `signature_of`, `render_item`; `Group.items()`          |
 | `escapes.py`  | `read_escape`, and `escape_character` for spelling a character as MGFF   |
 
 ### `mgff.semantics`
@@ -70,7 +70,7 @@ re-exports everything a backend needs, including `parse`.
 
 | Module          | Holds                                                                  |
 | --------------- | ---------------------------------------------------------------------- |
-| `attributes.py` | `Attributes`, `collect_attributes`, `collect_scope_attributes`         |
+| `attributes.py` | `Attributes`, `AttributeItems`, `collect_attributes`, `collect_scope_attributes` |
 | `context.py`    | `CallContext`, what every `produce_call` receives first                |
 | `reading.py`    | `RuleReader`, `rule_tree_factory`, `rule_of_alternatives`              |
 | `grammar.py`    | `GrammarModel`, `GrammarTarget`, `Production`, `resolveGrammar`, `rule_finder` |

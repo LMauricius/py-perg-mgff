@@ -10,6 +10,7 @@ would see, not the spelling they had in the file.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from ...diagnostics.span import Span
@@ -30,6 +31,15 @@ class Group:
 
     span: Span
     lines: list[Line] = field(default_factory=list)
+
+    def items(self) -> Iterator[Item]:
+        """Every item of the group in order, its lines joined into one sequence.
+
+        The line breaks inside a group are a matter of layout, so a subgroup, a
+        choice option and an attribute's arguments all read their contents this way.
+        """
+        for line in self.lines:
+            yield from line.items
 
 
 @dataclass(slots=True)
@@ -113,18 +123,9 @@ def signature_of(item: Item) -> str:
     return "".join(out)
 
 
-def items_in_group(group: Group) -> list[Item]:
-    """Every item of a group, its lines joined into one sequence.
-
-    The line breaks inside a group are a matter of layout, so a subgroup and a
-    choice option both read their contents this way.
-    """
-    return [item for line in group.lines for item in line.items]
-
-
 def call_arguments_of(item: Item) -> list[list[Item]]:
     """The argument of each group of a call, as a sequence of items."""
-    return [items_in_group(group) for group in item.groups]
+    return [list(group.items()) for group in item.groups]
 
 
 def render_item(item: Item) -> str:
@@ -134,10 +135,6 @@ def render_item(item: Item) -> str:
         if isinstance(part, Text):
             out.append("".join(escape_character(c) for c in part.value))
         else:
-            inner = " ".join(
-                " ".join(render_item(inner_item) for inner_item in line.items)
-                for line in part.lines
-                if not line.is_blank
-            )
+            inner = " ".join(render_item(inner_item) for inner_item in part.items())
             out.append(f"({inner})")
     return "".join(out)

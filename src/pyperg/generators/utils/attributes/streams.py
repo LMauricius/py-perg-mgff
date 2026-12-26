@@ -56,7 +56,7 @@ def stored_field_of(attributes: Attributes, name: str) -> str | None:
     """
     if "store" not in attributes:
         return None
-    arguments = attributes["store"]
+    arguments = attributes["store"].texts
     if len(arguments) != 1:
         raise GeneratorError(
             f"`store` on {name!r} takes one name, as in "
@@ -73,7 +73,7 @@ def pushed_list_names_of(attributes: Attributes, name: str) -> list[str]:
     """
     if "push" not in attributes:
         return []
-    arguments = attributes["push"]
+    arguments = attributes["push"].texts
     if not arguments:
         raise GeneratorError(
             f"`push` on {name!r} needs a list, as in `> push(tokens)`"

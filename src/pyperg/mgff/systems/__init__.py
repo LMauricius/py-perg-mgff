@@ -12,10 +12,10 @@ re-exported here because reading a file into a model needs all of them together.
 from ..common.rules import Choice, MacroCall, Reference, Repetition, Rule, Sequence
 from ..semantics.parser import parse
 from .attributes import (
+    AttributeItems,
     Attributes,
     collect_attributes,
     collect_scope_attributes,
-    parse_attribute,
 )
 from .context import CallContext
 from .grammar import (
@@ -29,6 +29,7 @@ from .grammar import (
 from .reading import RuleReader, rule_of_alternatives, rule_tree_factory
 
 __all__ = [
+    "AttributeItems",
     "Attributes",
     "CallContext",
     "Choice",
@@ -44,7 +45,6 @@ __all__ = [
     "collect_attributes",
     "collect_scope_attributes",
     "parse",
-    "parse_attribute",
     "resolve_target",
     "resolveGrammar",
     "rule_finder",

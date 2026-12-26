@@ -266,21 +266,39 @@ def test_a_prefix_scope_keeps_its_prefix_in_the_production_name():
 # -- attributes -------------------------------------------------------------
 
 
+def texts_of(attributes):
+    """Attributes with each argument read as text, for comparing by value."""
+    return {name: arguments.texts for name, arguments in attributes.items()}
+
+
 def test_attributes_accumulate_with_their_arguments():
     model = model_from_text("t Lex (\n d Int = 0-9\n > token\n > skip(false)\n)")
     attributes = model.target("Lex").productions["Int"].attributes
-    assert attributes == {"token": [], "skip": ["false"]}
+    assert texts_of(attributes) == {"token": [], "skip": ["false"]}
 
 
 def test_an_attribute_only_macro_names_a_list_that_is_spliced_in():
     text = "d Shared > token  class(Keyword)\nt Lex (\n d Int = 0-9\n > Shared\n)"
     attributes = model_from_text(text).target("Lex").productions["Int"].attributes
-    assert attributes == {"token": [], "class": ["Keyword"]}
+    assert texts_of(attributes) == {"token": [], "class": ["Keyword"]}
+
+
+def test_an_attribute_is_kept_as_the_item_it_was_written_as():
+    text = "t Lex (\n d Int = 0-9\n > html(<b>(Name)</b>) class(a) class(a b)\n)"
+    attributes = model_from_text(text).target("Lex").productions["Int"].attributes
+    # Read as an ordinary call: the whole item, its group, then that group's items.
+    (html,) = attributes["html"]
+    assert render_item(html) == "html(<b>(Name)</b>)"
+    (argument,) = html.groups[0].items()
+    assert argument.text == "<b></b>" and argument.groups
+    # Read as words: every occurrence flattened, repeats kept.
+    assert len(attributes["class"]) == 2
+    assert attributes["class"].texts == ["a", "a", "b"]
 
 
 def test_the_attributes_at_the_top_of_a_file_describe_the_grammar():
     model = model_from_text("> name(Toy) section(Sources)\nt Lex (\n d Int = 0-9\n)")
-    assert model.attributes == {"name": ["Toy"], "section": ["Sources"]}
+    assert texts_of(model.attributes) == {"name": ["Toy"], "section": ["Sources"]}
 
 
 def test_the_attributes_at_the_top_of_a_target_describe_the_phase():
@@ -288,15 +306,15 @@ def test_the_attributes_at_the_top_of_a_target_describe_the_phase():
         "t Lex (\n d Int = 0-9\n)\nt Parse (\n > post(Lex) over(tokens)\n d F = Int\n)"
     )
     model = model_from_text(text)
-    assert model.target("Parse").attributes == {"post": ["Lex"], "over": ["tokens"]}
-    assert model.target("Lex").attributes == {}
+    assert texts_of(model.target("Parse").attributes) == {"post": ["Lex"], "over": ["tokens"]}
+    assert texts_of(model.target("Lex").attributes) == {}
 
 
 def test_a_scope_may_name_an_attribute_list_of_its_own():
     # A scope's attributes come above its definitions, so the list it names is
     # written below; the reference is followed once the whole file is read.
     text = "> Shared\nd Shared > name(Toy)\nt Lex (\n d Int = 0-9\n)"
-    assert model_from_text(text).attributes == {"name": ["Toy"]}
+    assert texts_of(model_from_text(text).attributes) == {"name": ["Toy"]}
 
 
 def test_an_attribute_list_that_names_itself_is_reported():

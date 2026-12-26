@@ -264,7 +264,7 @@ def macro_source_from_head(head: Item, scope: Scope) -> MacroSource:
 
 def _parameter_name_in_slot(group: Group) -> str:
     """The name declared by one slot of a head: the single item inside it."""
-    items = [item for line in group.lines for item in line.items]
+    items = list(group.items())
     if len(items) != 1 or not items[0].is_bare_text:
         raise SemanticError("a parameter slot holds one plain name", group.span)
     return items[0].text

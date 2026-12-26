@@ -50,7 +50,7 @@ def is_skipped(production: Production) -> bool:
     """
     if "skip" not in production.attributes:
         return False
-    values = production.attributes["skip"]
+    values = production.attributes["skip"].texts
     return not values or values[0].lower() != "false"
 
 

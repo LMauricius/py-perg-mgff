@@ -88,9 +88,9 @@ def styles_of(attributes: Attributes, name: str) -> list[str]:
     attributes (a production, a macro), and is only used to point at it in a
     message.
     """
-    styles = attributes.get("style")
-    if styles is None:
+    if "style" not in attributes:
         return []
+    styles = attributes["style"].texts
     if not styles:
         raise GeneratorError(
             f"`style` on {name!r} needs a style, as in `> style(Keyword)`"
